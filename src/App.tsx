@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { HashRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { Activity, FolderSync, History, LayoutGrid, Moon, Plus, Sun } from "lucide-react";
+import { Activity, ArrowUpCircle, FolderSync, History, LayoutGrid, Moon, Plus, Sun } from "lucide-react";
 import { useApp, wireEvents } from "./store/app";
 import { api } from "./api";
 import Dashboard from "./pages/Dashboard";
@@ -12,9 +12,12 @@ import LiveRun from "./pages/LiveRun";
 import RunDetail from "./pages/RunDetail";
 import HistoryPage from "./pages/History";
 import { fmtSpeed } from "./lib/format";
+import { startUpdateChecks, useUpdater } from "./lib/updater";
+import { UpdateDialog } from "./components/UpdateDialog";
 
 function Sidebar() {
   const { theme, toggleTheme, live, jobs } = useApp();
+  const upd = useUpdater();
   const running = Object.values(live);
   const totalBps = running.reduce((a, p) => a + (p.kind === "execute" ? p.bps : 0), 0);
   const item = (to: string, icon: React.ReactNode, label: string, end = false) => (
@@ -80,6 +83,15 @@ function Sidebar() {
         })}
       </div>
       <div className="border-t border-line p-3 space-y-2">
+        {(upd.status === "available" || upd.status === "downloading" || upd.status === "installing") && (
+          <button
+            onClick={() => upd.openDialog(true)}
+            className="w-full flex items-center gap-2 rounded-md px-2.5 py-2 text-[12px] font-medium text-left bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-accent hover:bg-[color-mix(in_srgb,var(--accent)_22%,transparent)]"
+          >
+            <ArrowUpCircle size={15} className="shrink-0" />
+            <span className="truncate">{upd.status === "available" ? `Update available · v${upd.version}` : "Installing update…"}</span>
+          </button>
+        )}
         {running.length > 0 && (
           <div className="flex items-center gap-2 text-[12px] text-fg-2">
             <Activity size={14} className="text-run" />
@@ -92,6 +104,9 @@ function Sidebar() {
           <span className={clsx("text-[10.5px] font-mono px-1.5 py-0.5 rounded", api.kind === "mock" ? "bg-[color-mix(in_srgb,var(--s-warn)_18%,transparent)] text-warn-text" : "bg-surface-3 text-fg-3")} title={api.kind === "mock" ? "Simulated backend with demo data" : "Rust engine (robocopy)"}>
             {api.kind === "mock" ? "DEMO DATA" : "ENGINE: ROBOCOPY"}
           </span>
+          <button onClick={() => upd.check(true)} className="ml-auto mr-1 text-[10.5px] font-mono text-fg-3 hover:text-fg num" title="Check for updates">
+            {upd.current ? `v${upd.current}` : "Updates"}
+          </button>
           <button onClick={toggleTheme} className="h-7 w-7 grid place-items-center rounded-md text-fg-2 hover:text-fg hover:bg-surface-3" title="Toggle theme" aria-label="Toggle theme">
             {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
           </button>
@@ -123,6 +138,7 @@ export default function App() {
   const refreshJobs = useApp((s) => s.refreshJobs);
   useEffect(() => {
     wireEvents();
+    startUpdateChecks();
     refreshJobs();
     const t = setInterval(refreshJobs, 30_000);
     return () => clearInterval(t);
@@ -133,6 +149,7 @@ export default function App() {
         <Sidebar />
         <Main />
       </div>
+      <UpdateDialog />
     </HashRouter>
   );
 }

@@ -32,6 +32,19 @@ cd src-tauri; cargo test # args, parser (real fixtures), items, scheduler
 
 The UI picks its backend automatically. Inside Tauri it uses the Rust engine. In a plain browser it uses `src/api/mock.ts`, a deterministic simulation with jobs of up to 1.25M virtual files. To force demo data inside the app, set `localStorage.syncdeck.forceMock = "1"`.
 
+## Updates and releases
+Installed copies update themselves from this repo's GitHub Releases (`tauri-plugin-updater`).
+- **In the app.** Syncdeck checks `releases/latest/download/latest.json` about 8 s after start and every 6 hours. A newer version shows **Update available** in the sidebar, with its release notes and an **Install and restart** button. Click the version number in the sidebar footer to check by hand. Installing is refused while a sync is running, because the installer closes the app.
+- **Integrity.** Every installer is signed. The app verifies the signature against the public key in `src-tauri/tauri.conf.json` before running the installer (NSIS, passive mode).
+- **Publishing a release.** Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, commit, then push a matching tag:
+  ```powershell
+  git tag v0.3.0; git push origin v0.3.0
+  ```
+  `.github/workflows/release.yml` checks that the tag matches the version, runs the tests, builds on `windows-latest`, signs the build with the `TAURI_SIGNING_PRIVATE_KEY` repository secret, and publishes the release with the installers, `.sig` files and `latest.json`.
+- **Signing key.** The private key lives outside the repo, in `%USERPROFILE%\.tauri\syncdeck-updater.key`, and as the repository secret. Back it up. If it is lost, installed copies can no longer verify new releases and must be reinstalled by hand.
+- Version 0.1.0 had no updater. Install 0.2.0 once by hand; later versions arrive through the app.
+- The repo must be public for the app to read releases without credentials.
+
 ## Architecture
 
 ```

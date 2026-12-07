@@ -96,8 +96,16 @@ fn scenario(threads: u32) {
     assert!(copying.windows(2).all(|w| w[1].bytes_done >= w[0].bytes_done), "bytes_done monotonic");
 
     // 3. In sync now: a new preview finds nothing to copy and no extras.
+    em.progress.lock().clear();
     let p2 = run(&mgr, &em, &job, RunKind::Preview);
     println!("re-preview: exit={:?} files={:?}", p2.exit_code, p2.files);
+    // Scan feedback: sized from the earlier run with the same command line, and the
+    // folders/files checked never exceed robocopy's own totals.
+    let scan: Vec<Progress> = em.progress.lock().iter().filter(|x| x.run_id == p2.id).cloned().collect();
+    assert!(!scan.is_empty(), "progress during re-preview");
+    assert!(scan.iter().all(|x| x.expected_files == Some(p.files.total) && x.expected_dirs == Some(p.dirs.total)), "expected totals from the first preview");
+    assert!(scan.iter().all(|x| x.files_scanned <= p2.files.total && x.dirs_scanned <= p2.dirs.total));
+    assert!(scan.windows(2).all(|w| w[1].files_scanned >= w[0].files_scanned), "files checked monotonic");
     assert_eq!(p2.files.copied, 0);
     assert_eq!(p2.files.extras, 0);
     assert_eq!(p2.exit_code, Some(0));

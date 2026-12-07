@@ -170,6 +170,13 @@ export interface Progress {
   counts: Record<ActionClass, number>;
   failed: number;
   samples: SpeedSample[];
+  /** Scan feedback: source folders/files compared so far and the folder being compared. */
+  dirsScanned: number;
+  filesScanned: number;
+  currentDir: string;
+  /** Totals of the last completed run with the same command line (for a scan %), if any. */
+  expectedDirs: number | null;
+  expectedFiles: number | null;
 }
 
 export interface RunFinished {

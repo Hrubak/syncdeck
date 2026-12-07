@@ -43,6 +43,16 @@ struct FlightInfo {
     partial: u64,
 }
 
+/// Live scan feedback (folders/files compared so far).
+#[derive(Default, Clone)]
+struct ScanInfo {
+    dirs: u64,
+    files: u64,
+    current_dir: String,
+    expected_dirs: Option<u64>,
+    expected_files: Option<u64>,
+}
+
 struct RunState {
     run_id: String,
     job_id: String,
@@ -70,6 +80,7 @@ struct RunState {
     last_sample: (f64, u64),
     ema_bps: f64,
     copy_started: Option<Instant>,
+    scan: ScanInfo,
 }
 
 impl RunState {
@@ -123,6 +134,11 @@ impl RunState {
             counts: self.counts.clone(),
             failed: self.failed_live,
             samples: self.samples.clone(),
+            dirs_scanned: self.scan.dirs,
+            files_scanned: self.scan.files,
+            current_dir: self.scan.current_dir.clone(),
+            expected_dirs: self.scan.expected_dirs,
+            expected_files: self.scan.expected_files,
         }
     }
 
@@ -205,6 +221,11 @@ impl RunState {
                 if self.kind == RunKind::Execute {
                     self.io_written = self.io_written.max(w);
                 }
+            }
+            EngineEvent::DirScanned { path, files } => {
+                self.scan.dirs += 1;
+                self.scan.files += files;
+                self.scan.current_dir = path;
             }
             EngineEvent::Summary { dirs, files, bytes } => self.summary = Some((dirs, files, bytes)),
             EngineEvent::Fatal(_) => {}
@@ -299,6 +320,7 @@ impl RunManager {
         if kind == RunKind::Execute {
             items.enable_path_index();
         }
+        let expected = self.expected_scan(&job);
         let state = Arc::new(Mutex::new(RunState {
             run_id: run_id.clone(),
             job_id: job.id.clone(),
@@ -326,6 +348,7 @@ impl RunManager {
             last_sample: (0.0, 0),
             ema_bps: 0.0,
             copy_started: None,
+            scan: ScanInfo { expected_dirs: expected.map(|e| e.0), expected_files: expected.map(|e| e.1), ..Default::default() },
         }));
         let cancel = Arc::new(AtomicBool::new(false));
         self.active.lock().insert(run_id.clone(), Active { state: state.clone(), cancel: cancel.clone() });
@@ -343,6 +366,9 @@ impl RunManager {
             let done = done.clone();
             std::thread::spawn(move || {
                 let mut last_poll = Instant::now();
+                // Immediate first event so the UI shows the run (and its expected size) at once.
+                let p = state.lock().progress();
+                me.emitter.progress(&p);
                 while !done.load(Ordering::Relaxed) {
                     std::thread::sleep(Duration::from_millis(250));
                     if last_poll.elapsed() >= Duration::from_secs(1) {
@@ -410,6 +436,9 @@ impl RunManager {
             let mut s = state.lock();
             s.phase = "copying";
             s.copy_started = Some(Instant::now());
+            // The copy pass reports its own folder headers; start the scan counters over.
+            s.scan.dirs = 0;
+            s.scan.files = 0;
         } else {
             state.lock().phase = "scanning";
         }
@@ -418,6 +447,16 @@ impl RunManager {
         let out = self.engine.run(&req, &mut sink);
         state.lock().phase = "finishing";
         out
+    }
+
+    /// Folder/file totals from the latest completed run of this job with the same robocopy
+    /// command line (same paths and filters), used as the expected size of a new scan.
+    fn expected_scan(&self, job: &Job) -> Option<(u64, u64)> {
+        let runs = self.store.runs(Some(&job.id), None, 20).ok()?;
+        runs.into_iter()
+            .filter(|r| matches!(r.status, RunStatus::Success | RunStatus::Warning) && r.files.total + r.dirs.total > 0)
+            .find(|r| r.command_line == self.engine.command_line(&job.draft, r.kind))
+            .map(|r| (r.dirs.total, r.files.total))
     }
 
     fn fresh_preview(&self, job: &Job) -> Option<RunSummary> {
@@ -531,6 +570,11 @@ impl EventSink for ScanSink {
         l.files_total = sc.files_done;
         l.bytes_total = sc.bytes_done;
         l.current_file = sc.current_file.clone();
+        l.scan.dirs = sc.scan.dirs;
+        l.scan.files = sc.scan.files;
+        if l.scan.current_dir != sc.scan.current_dir {
+            l.scan.current_dir = sc.scan.current_dir.clone();
+        }
     }
     fn cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
@@ -565,5 +609,6 @@ fn clone_shell(s: &RunState) -> RunState {
         last_sample: (0.0, 0),
         ema_bps: 0.0,
         copy_started: None,
+        scan: ScanInfo { expected_dirs: s.scan.expected_dirs, expected_files: s.scan.expected_files, ..Default::default() },
     }
 }

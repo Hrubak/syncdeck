@@ -177,6 +177,27 @@ textarea,
     background-position: 24px 0;
   }
 }
+/* Indeterminate bar: a segment sliding across, for work of unknown size. */
+@keyframes indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+.bar-indeterminate {
+  width: 30%;
+  animation: indeterminate 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .bar-indeterminate {
+    animation: none;
+    width: 100%;
+    opacity: 0.45;
+  }
+}
+
 .bar-active {
   background-image: linear-gradient(
     45deg,

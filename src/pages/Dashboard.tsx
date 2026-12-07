@@ -201,11 +201,16 @@ function LiveStrip({ p }: { p: Progress }) {
     return (
       <div className="space-y-2">
         <div className="flex justify-between text-[12px] text-fg-2 num">
-          <span>{p.kind === "preview" ? "Scanning…" : "Planning copy…"} {fmtCount(p.kind === "preview" ? p.filesDone : p.filesTotal)} changes found</span>
-          <span>{fmtBytes(p.kind === "preview" ? p.bytesDone : p.bytesTotal)}</span>
+          <span>
+            {p.kind === "preview" ? "Scanning…" : "Planning copy…"} {fmtCount(p.filesScanned)} files checked
+            {p.expectedFiles ? ` (≈${Math.min(99, Math.round((p.filesScanned / p.expectedFiles) * 100))}%)` : ""}
+          </span>
+          <span>
+            {fmtCount(p.kind === "preview" ? p.filesDone : p.filesTotal)} changes · {fmtBytes(p.kind === "preview" ? p.bytesDone : p.bytesTotal)}
+          </span>
         </div>
-        <ProgressBar value={100} active color="var(--s-run)" height={6} />
-        <div className="font-mono text-[11px] text-fg-3 truncate">{p.currentFile}</div>
+        <ProgressBar value={p.expectedFiles ? Math.min(99.5, (p.filesScanned / p.expectedFiles) * 100) : 0} indeterminate={!p.expectedFiles} color="var(--s-run)" height={6} />
+        <div className="font-mono text-[11px] text-fg-3 truncate">{p.currentDir || p.currentFile}</div>
       </div>
     );
   }

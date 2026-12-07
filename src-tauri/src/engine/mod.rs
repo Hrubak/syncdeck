@@ -33,6 +33,10 @@ pub enum EngineEvent {
     /// Execute: cumulative data bytes written by the engine so far (live throughput
     /// fallback when per-file progress is not reported, e.g. robocopy /MT).
     IoWritten(u64),
+    /// A source folder was compared; `files` is the number of source files in it
+    /// (after filters). Summed over a run these equal the engine's Dirs/Files totals,
+    /// so they give live "how much has been checked" feedback during long scans.
+    DirScanned { path: String, files: u64 },
     /// Engine totals (authoritative counts).
     Summary { dirs: Totals, files: Totals, bytes: Totals },
     /// The run could not proceed.

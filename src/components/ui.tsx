@@ -240,10 +240,14 @@ export function ChipInput({ values, onChange, placeholder, suggestions = [] }: {
   );
 }
 
-export function ProgressBar({ value, active, color = "var(--accent)", height = 8 }: { value: number; active?: boolean; color?: string; height?: number }) {
+export function ProgressBar({ value, active, indeterminate, color = "var(--accent)", height = 8 }: { value: number; active?: boolean; indeterminate?: boolean; color?: string; height?: number }) {
   return (
-    <div className="w-full rounded-full bg-surface-3 overflow-hidden" style={{ height }}>
-      <div className={clsx("h-full rounded-full transition-[width] duration-300 ease-out", active && "bar-active")} style={{ width: `${Math.max(0, Math.min(100, value))}%`, background: color }} />
+    <div className="w-full rounded-full bg-surface-3 overflow-hidden" style={{ height }} role="progressbar" aria-valuenow={indeterminate ? undefined : Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
+      {indeterminate ? (
+        <div className="h-full rounded-full bar-indeterminate" style={{ background: color }} />
+      ) : (
+        <div className={clsx("h-full rounded-full transition-[width] duration-300 ease-out", active && "bar-active")} style={{ width: `${Math.max(0, Math.min(100, value))}%`, background: color }} />
+      )}
     </div>
   );
 }

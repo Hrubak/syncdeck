@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { Activity, Clock, FileText, Gauge, Square, Timer, XCircle } from "lucide-react";
 import { api } from "../api";
 import { liveForJob, useApp } from "../store/app";
+import { ScanProgress } from "../components/ScanProgress";
 import { PageHeader } from "../components/PageHeader";
 import { Button, Card, Empty, Kpi, ModeBadge, ProgressBar, StatusBadge } from "../components/ui";
 import { BytesChart, SpeedChart } from "../components/charts";
@@ -80,6 +81,9 @@ export default function LiveRun() {
         }
       />
       <div className="p-7 space-y-5">
+        {scanning ? (
+          <ScanProgress p={p} title="Building copy plan (list-only scan)…" changes={{ files: p.filesTotal, bytes: p.bytesTotal }} mirror={job?.mode === "mirror"} showClasses={false} />
+        ) : (
         <Card>
           <div className="flex items-end justify-between gap-6">
             <div>
@@ -124,6 +128,7 @@ export default function LiveRun() {
             </div>
           </div>
         </Card>
+        )}
 
         <div className="grid grid-cols-4 gap-4">
           <Kpi label="Files" icon={<FileText size={13} />} value={`${fmtCount(p.filesDone)}`} sub={`of ${fmtCount(p.filesTotal)} planned`} />

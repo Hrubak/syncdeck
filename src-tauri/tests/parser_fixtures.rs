@@ -238,3 +238,38 @@ fn same_and_tweaked_are_not_actions() {
     assert!(copy_totals(&a).1 <= bytes.copied);
     assert!(copy_totals(&a).0 > 0);
 }
+
+/// Folder headers drive the live "folders / files checked" scan feedback. Summed over a
+/// run their file counts must equal robocopy's own Files total (including filtered scans).
+#[test]
+fn folder_headers_sum_to_summary_totals() {
+    let cases: Vec<(&str, String, [&str; 2])> = vec![
+        ("preview_mirror_unilog", unilog("preview_mirror_unilog"), [SRC, DST]),
+        ("preview_mirror", stdout("preview_mirror"), [SRC, DST]),
+        ("preview_copy", stdout("preview_copy"), [SRC, DST]),
+        ("preview_filtered", stdout("preview_filtered"), [SRC, DST]),
+        ("live_copy_st_unilog", unilog("live_copy_st_unilog"), [SRC, DST]),
+    ];
+    for (name, text, roots) in cases {
+        let ev = parse(&text, name.starts_with("live"), roots, 509);
+        let (mut dirs, mut files) = (0u64, 0u64);
+        let mut last = String::new();
+        for e in &ev {
+            if let EngineEvent::DirScanned { path, files: n } = e {
+                dirs += 1;
+                files += n;
+                assert!(path.starts_with(roots[0]), "{name}: header outside source: {path}");
+                last = path.clone();
+            }
+        }
+        let (d, f, _) = agg(&ev).summary.unwrap_or_else(|| panic!("{name}: summary"));
+        // Files match exactly. Folders excluded with /XD are counted in robocopy's Dirs
+        // total but get no header, so the folder count can only fall short of it.
+        assert_eq!(files, f.total, "{name}: folder-header file counts vs summary");
+        assert!(dirs <= d.total && dirs > 0, "{name}: {dirs} folder headers vs {} total", d.total);
+        if !name.contains("filtered") {
+            assert_eq!(dirs, d.total, "{name}: folder headers vs summary");
+        }
+        assert!(!last.is_empty(), "{name}: no folder headers");
+    }
+}

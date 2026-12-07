@@ -296,11 +296,16 @@ impl Parser {
         if parts.len() >= 3 {
             let head = parts[1].trim();
             let path = parts[2..].join("\t");
-            let label = head.rsplit_once(char::is_whitespace).map(|(l, _)| l.trim()).unwrap_or("");
+            let (label, count) = head.rsplit_once(char::is_whitespace).map(|(l, c)| (l.trim(), c)).unwrap_or(("", head));
+            let files = count.trim().parse::<i64>().unwrap_or(0).max(0) as u64;
             match label {
-                "New Dir" => self.events.push(EngineEvent::Item { cls: ActionClass::NewDir, path, size: 0 }),
+                "New Dir" => {
+                    self.events.push(EngineEvent::DirScanned { path: path.clone(), files });
+                    self.events.push(EngineEvent::Item { cls: ActionClass::NewDir, path, size: 0 });
+                }
                 "*EXTRA Dir" => self.events.push(EngineEvent::Item { cls: ActionClass::ExtraDir, path, size: 0 }),
-                "" => {} // existing directory header
+                // Existing source directory header: "<count>	<path>".
+                "" => self.events.push(EngineEvent::DirScanned { path, files }),
                 _ => self.unknown_labels += 1,
             }
         }

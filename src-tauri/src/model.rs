@@ -351,6 +351,14 @@ pub struct Progress {
     pub counts: ClassCounts,
     pub failed: u64,
     pub samples: Vec<SpeedSample>,
+    /// Scan feedback: source folders and files compared so far, and the folder being compared.
+    pub dirs_scanned: u64,
+    pub files_scanned: u64,
+    pub current_dir: String,
+    /// Folder/file totals of the last completed run with the same command line, if any:
+    /// lets the UI show scan progress as a percentage.
+    pub expected_dirs: Option<u64>,
+    pub expected_files: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]

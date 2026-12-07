@@ -1,14 +1,14 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { AlertTriangle, Eye, Loader2, Play, RotateCw, Square } from "lucide-react";
+import { AlertTriangle, Eye, Play, RotateCw, Square } from "lucide-react";
 import { api } from "../api";
 import { liveForJob, useApp } from "../store/app";
 import { PageHeader } from "../components/PageHeader";
-import { Button, Card, Empty, ModeBadge, ProgressBar } from "../components/ui";
+import { Button, Card, Empty, ModeBadge } from "../components/ui";
+import { ScanProgress } from "../components/ScanProgress";
 import { ActionList } from "../components/ActionList";
 import { BreakdownCard, DeltaKpis, ErrorBanner, ExitFlags, FoldersCard, TotalsTable } from "../components/RunViews";
 import { fmtBytes, fmtCount, fmtDateTime, fmtDuration, fmtRelative } from "../lib/format";
-import { CLASS_META, CHART_CLASSES } from "../lib/classes";
 import type { ActionClass, Job, RunSummary } from "../lib/types";
 
 export default function Preview() {
@@ -75,36 +75,7 @@ export default function Preview() {
         }
       />
       <div className="p-7 space-y-5">
-        {scanning && (
-          <Card className="border-[color-mix(in_srgb,var(--s-run)_40%,transparent)]">
-            <div className="flex items-center gap-3">
-              <Loader2 size={18} className="animate-spin text-run" />
-              <div className="flex-1 min-w-0">
-                <div className="flex justify-between text-[13px] num">
-                  <span className="font-medium">Comparing source and destination…</span>
-                  <span className="text-fg-2">
-                    {fmtCount(p!.filesDone)} changes · {fmtBytes(p!.bytesDone)} · {fmtDuration(p!.elapsedSec)}
-                  </span>
-                </div>
-                <div className="mt-2">
-                  <ProgressBar value={100} active color="var(--s-run)" height={5} />
-                </div>
-                <div className="mt-2 font-mono text-[11.5px] text-fg-3 truncate">{p!.currentFile || "…"}</div>
-              </div>
-            </div>
-            <div className="mt-4 grid grid-cols-5 gap-3">
-              {CHART_CLASSES.map((c) => (
-                <div key={c} className="rounded-md bg-surface-2 border border-line px-3 py-2">
-                  <div className="flex items-center gap-1.5 text-[11px] text-fg-3">
-                    <span className="h-2 w-2 rounded-full" style={{ background: CLASS_META[c].color }} />
-                    {CLASS_META[c].label}
-                  </div>
-                  <div className="num text-[16px] font-semibold">{fmtCount(p!.counts[c])}</div>
-                </div>
-              ))}
-            </div>
-          </Card>
-        )}
+        {scanning && <ScanProgress p={p!} title="Comparing source and destination…" changes={{ files: p!.filesDone, bytes: p!.bytesDone }} mirror={job?.mode === "mirror"} />}
 
         {!run && !scanning && (
           <div className="card">

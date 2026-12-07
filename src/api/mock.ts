@@ -346,16 +346,22 @@ export function createMockBackend(): Backend {
     if (p.kind === "preview") {
       // Scanning: walk the dataset quickly, report counts.
       p.phase = "scanning";
-      const step = Math.max(2000, Math.ceil(a.ds.count / 14));
+      const step = Math.max(500, Math.ceil(a.ds.count / 48)); // ~12 s scan, so the scan view is visible in the demo
       const end = Math.min(a.ds.count, a.cursor + step);
       for (let i = a.cursor; i < end; i++) {
         const c = CLS_ORDER[a.ds.cls[i]];
         if (c === "extra" && a.job.mode !== "mirror") continue;
         p.counts[c]++;
-        p.filesDone++;
-        if (c !== "extra") p.bytesDone += a.ds.size[i];
+        // Like the engine: "changes" are files to copy; extras are counted separately.
+        if (c !== "extra") {
+          p.filesDone++;
+          p.bytesDone += a.ds.size[i];
+        }
       }
       p.currentFile = itemPath(a.ds.root, end - 1);
+      p.currentDir = p.currentFile.slice(0, p.currentFile.lastIndexOf("\\") + 1);
+      p.filesScanned = end;
+      p.dirsScanned = Math.ceil(end / 38);
       a.cursor = end;
       p.bytesTotal = p.bytesDone;
       p.filesTotal = p.filesDone;
@@ -481,6 +487,12 @@ export function createMockBackend(): Backend {
         counts,
         failed: 0,
         samples: [],
+        dirsScanned: 0,
+        filesScanned: 0,
+        currentDir: "",
+        // Like the engine: the last completed preview of this job sizes the new scan.
+        expectedDirs: store.runs.some((x) => x.jobId === jobId && x.kind === "preview") ? Math.ceil(ds.count / 38) : null,
+        expectedFiles: store.runs.some((x) => x.jobId === jobId && x.kind === "preview") ? ds.count : null,
       };
       const a: ActiveRun = {
         progress,

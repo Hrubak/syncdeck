@@ -71,12 +71,12 @@ Full per-file action lists are **not** written to the database. Instead:
 - **Backup mode (`/ZB`) usually needs elevation.** It uses SeBackupPrivilege, which a normal, filtered admin token does not hold. Run Syncdeck as Administrator, or as a Backup Operators member, for `/ZB` jobs. Without it, robocopy exits 16 with "You do not have the Backup and Restore Files user rights", which the app surfaces as a failed run.
 - **Live progress precision:**
   - **Single-threaded** (`threads = 1`): progress uses robocopy's own per-file `%`, so it is exact.
-  - **Multi-threaded** (`/MT`): robocopy prints no per-file %. The fallback is the robocopy process's I/O write counter (`GetProcessIoCounters`), minus its own log writes. That counter tracks bytes actually written, mid-file too.
+  - **Multi-threaded** (`/MT`): robocopy prints no per-file %, so progress is not robocopy's own percentage. The fallback is the robocopy process's I/O write counter (`GetProcessIoCounters`), minus its own log writes. That counter tracks bytes actually written, mid-file too.
   - **Why not destination size:** polling the destination file size was tried and rejected. Robocopy pre-allocates every destination file at full size before writing, so a 1.5 GB file reads as 1.5 GB after 300 ms. This was verified on Windows 11.
   - **Server-side copy offload** (ODX / SMB copy-chunk between shares on the same server): data never passes through the process. Progress then advances per completed file only.
   - **`/ZB` restartable mode:** progress percentages are reported per restart chunk, which can make them less smooth.
 - **`/MT` item lists are best-effort.** Interleaved lines are repaired heuristically, but a path can occasionally be attributed to the wrong size. Totals and failure counts come from robocopy's summary table and are exact.
-- **Excluded files in the destination** still appear in robocopy's Extras column, but are never listed or deleted. The run views show the listed (deletable) extras and explain the difference.
+- **Excluded files in the destination are not deleted (by design).** Robocopy still counts them in its Extras column, but a mirror never removes files that match an exclude filter. The run views list only the deletable extras and add a note explaining the difference.
 - **Localized robocopy:** summary rows are recognized by shape, so they work in any language. Per-file labels (`New File`, `Newer`, …) are matched in English. Unrecognized labels are counted and reported as a warning on the run.
 - **Schedules** run only while the app is open. Daily slots missed while the app was closed are not caught up. An overdue interval job runs shortly after start.
 

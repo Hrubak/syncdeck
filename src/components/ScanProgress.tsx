@@ -16,7 +16,7 @@ const RATE_WINDOW_SEC = 8;
  * folders/files checked even when nothing changed. When an earlier run with the same command
  * line exists, its totals turn this into an approximate percentage.
  */
-export function ScanProgress({ p, title, changes, mirror, showClasses = true }: { p: Progress; title: string; changes: { files: number; bytes: number }; mirror: boolean; showClasses?: boolean }) {
+export function ScanProgress({ p, title, changes, mirror, showClasses = true, sharepoint = false }: { p: Progress; title: string; changes: { files: number; bytes: number }; mirror: boolean; showClasses?: boolean; sharepoint?: boolean }) {
   const hist = useRef<{ runId: string; pts: Point[]; dir: string; dirSince: number }>({ runId: "", pts: [], dir: "", dirSince: 0 });
   const [, force] = useState(0);
 
@@ -58,7 +58,7 @@ export function ScanProgress({ p, title, changes, mirror, showClasses = true }: 
       <div className="flex items-center gap-3">
         <Loader2 size={18} className="animate-spin text-run shrink-0" />
         <div className="flex-1 min-w-0 flex items-baseline justify-between gap-4">
-          <span className="text-[13.5px] font-medium">{started ? title : "Starting robocopy…"}</span>
+          <span className="text-[13.5px] font-medium">{started ? title : sharepoint ? "Connecting to SharePoint…" : "Starting robocopy…"}</span>
           <span className="num text-[12.5px] text-fg-2 shrink-0">elapsed {fmtClock(p.elapsedSec)}</span>
         </div>
       </div>
@@ -74,7 +74,7 @@ export function ScanProgress({ p, title, changes, mirror, showClasses = true }: 
               <span>{remaining !== null && started ? `about ${fmtDuration(remaining)} left` : ""}</span>
             </>
           ) : (
-            <span>First scan with these settings: the total is known when robocopy finishes.</span>
+            <span>First scan with these settings: the total is known when the scan finishes.</span>
           )}
         </div>
       </div>
@@ -111,7 +111,7 @@ export function ScanProgress({ p, title, changes, mirror, showClasses = true }: 
         {sameDirFor >= STALL_SEC && (
           <div className="flex items-center gap-2 text-[12px] text-fg-2 pt-0.5">
             <AlertTriangle size={13} className="shrink-0 text-warn" />
-            Robocopy has been in this folder for {fmtDuration(sameDirFor)}. It is still running: a folder with many files, or a slow share, takes a while to list.
+            The scan has been in this folder for {fmtDuration(sameDirFor)}. It is still running: a folder with many files, or a slow share, takes a while to list.
           </div>
         )}
       </div>
@@ -133,7 +133,9 @@ export function ScanProgress({ p, title, changes, mirror, showClasses = true }: 
       <div className="mt-3 flex items-start gap-2 text-[11.5px] text-fg-3">
         <Info size={13} className="shrink-0 mt-px" />
         <span>
-          Nothing is copied while scanning. Robocopy compares the size and timestamp of every file in both trees, so on network shares the scan is limited by how fast the servers list folders, not by bandwidth.
+          {sharepoint
+            ? "Nothing is uploaded while scanning. Syncdeck reads the library's changes from SharePoint (the first scan reads the whole library), then compares size and modified date of every source file."
+            : "Nothing is copied while scanning. Robocopy compares the size and timestamp of every file in both trees, so on network shares the scan is limited by how fast the servers list folders, not by bandwidth."}
         </span>
       </div>
     </Card>

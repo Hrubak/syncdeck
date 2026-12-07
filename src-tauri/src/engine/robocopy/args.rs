@@ -117,6 +117,7 @@ mod tests {
             },
             options: Options { copy_attributes: true, copy_security: false, backup_mode: true, retries: 2, wait_seconds: 5, threads: 16, log_level: LogLevel::Files },
             schedule: Schedule { kind: ScheduleKind::None, interval_minutes: 60, daily_time: "22:00".into(), days: vec![], enabled: false },
+            sharepoint: None,
         }
     }
 

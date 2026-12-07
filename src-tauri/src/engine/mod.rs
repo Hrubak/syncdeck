@@ -1,8 +1,11 @@
-//! Sync engine abstraction. The app talks to `SyncEngine`; robocopy is the first
-//! implementation. A pure-Rust copier can implement the same trait later: it only has
-//! to emit `EngineEvent`s and honor the cancel flag.
+//! Sync engine abstraction. The app talks to `SyncEngine`; `router::EngineRouter` picks
+//! the implementation per job: robocopy for local/UNC paths (the default), the Graph
+//! engine for SharePoint destinations. Another engine only has to emit `EngineEvent`s
+//! and honor the cancel flag.
 
 pub mod robocopy;
+pub mod router;
+pub mod sharepoint;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;

@@ -64,6 +64,53 @@ export interface JobDraft {
   filters: Filters;
   options: Options;
   schedule: Schedule;
+  /** Set when the destination is a SharePoint library folder (Graph engine). `destination` then holds its web URL. */
+  sharepoint?: SpTarget | null;
+}
+
+/** A SharePoint location: site -> document library -> folder. */
+export interface SpTarget {
+  profileId: string;
+  siteId: string;
+  siteName: string;
+  driveId: string;
+  driveName: string;
+  /** driveItem id of the folder (the library root's real id for the root). */
+  folderId: string;
+  /** Path inside the library, "" for the root. */
+  folderPath: string;
+  webUrl: string;
+}
+
+export type SpAuthMode = "delegated" | "clientCredentials";
+
+/** An Entra ID app registration used to reach a tenant. Secrets/tokens live in Windows Credential Manager. */
+export interface SpProfile {
+  id: string;
+  label: string;
+  tenant: string;
+  clientId: string;
+  mode: SpAuthMode;
+  account?: string | null;
+  hasCredential: boolean;
+}
+
+export interface SpProfileInput {
+  id?: string;
+  label: string;
+  tenant: string;
+  clientId: string;
+  mode: SpAuthMode;
+  clientSecret?: string;
+}
+
+/** A row in the SharePoint picker: a site, a library or a folder. */
+export interface SpNode {
+  id: string;
+  name: string;
+  webUrl: string;
+  detail?: string | null;
+  hasChildren: boolean;
 }
 
 export interface Job extends JobDraft {
@@ -223,6 +270,7 @@ export const defaultDraft = (): JobDraft => ({
     logLevel: "files",
   },
   schedule: { kind: "none", intervalMinutes: 60, dailyTime: "22:00", days: [], enabled: false },
+  sharepoint: null,
 });
 
 export interface FolderStat {

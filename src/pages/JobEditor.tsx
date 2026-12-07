@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import clsx from "clsx";
-import { AlertTriangle, ArrowDownUp, CalendarClock, Check, Copy, Eye, FolderOpen, Info, Save, ShieldAlert, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDownUp, CalendarClock, Check, Cloud, Copy, Eye, FolderOpen, Info, Save, ShieldAlert, Trash2, X } from "lucide-react";
+import { SharePointPicker } from "../components/SharePointPicker";
 import { api } from "../api";
 import { useApp } from "../store/app";
 import { PageHeader } from "../components/PageHeader";
 import { Button, Card, ChipInput, Field, inputCls, NumberInput, Segmented, Toggle } from "../components/ui";
-import { defaultDraft, type JobDraft, type LogLevel, type ScheduleKind } from "../lib/types";
+import { defaultDraft, type JobDraft, type SpTarget, type LogLevel, type ScheduleKind } from "../lib/types";
 import { describeSchedule, nextRun } from "../lib/schedule";
 import { SYSTEM_FOLDERS } from "../lib/robocopyArgs";
 import { fmtDateTime, fmtRelative } from "../lib/format";
@@ -29,6 +30,8 @@ export default function JobEditor() {
   const [touched, setTouched] = useState(false);
   const [pathInfo, setPathInfo] = useState<Record<"source" | "destination", { exists: boolean; isUnc: boolean; message?: string } | null>>({ source: null, destination: null });
   const [copied, setCopied] = useState(false);
+  const [spOpen, setSpOpen] = useState(false);
+  const sp = !!draft.sharepoint;
 
   useEffect(() => {
     if (id) api.getJob(id).then((j) => setDraft(j));
@@ -41,7 +44,7 @@ export default function JobEditor() {
 
   useEffect(() => {
     const t = setTimeout(async () => {
-      const [s, d] = await Promise.all([draft.source ? api.validatePath(draft.source) : null, draft.destination ? api.validatePath(draft.destination) : null]);
+      const [s, d] = await Promise.all([draft.source ? api.validatePath(draft.source) : null, draft.destination && !draft.sharepoint ? api.validatePath(draft.destination) : null]);
       setPathInfo({ source: s, destination: d });
     }, 300);
     return () => clearTimeout(t);
@@ -59,7 +62,7 @@ export default function JobEditor() {
     else if (pathInfo.source && !pathInfo.source.exists) e.source = pathInfo.source.message ?? "Source not reachable";
     if (!draft.destination.trim()) e.destination = "Destination is required";
     const norm = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
-    if (draft.source && draft.destination) {
+    if (draft.source && draft.destination && !draft.sharepoint) {
       if (norm(draft.source) === norm(draft.destination)) e.destination = "Destination must differ from source";
       else if (norm(draft.destination).startsWith(norm(draft.source) + "\\")) e.destination = "Destination is inside the source tree";
     }
@@ -92,6 +95,8 @@ export default function JobEditor() {
     await refreshJobs();
     nav("/");
   };
+
+  const setSharePoint = (t: SpTarget | null) => setDraft((d) => ({ ...d, sharepoint: t, destination: t ? t.webUrl : "", options: t ? { ...d.options, threads: Math.min(d.options.threads, 8) } : d.options }));
 
   const pick = async (k: "source" | "destination") => {
     const p = await api.pickFolder(draft[k]);
@@ -129,7 +134,7 @@ export default function JobEditor() {
         </nav>
 
         <div className="space-y-5">
-          <Section id="paths" title="Name & paths" desc="Local drives (D:\…) and UNC shares (\\server\share\…) are both supported.">
+          <Section id="paths" title="Name & paths" desc="Local drives (D:\…) and UNC shares (\\server\share\…) are both supported. The destination can also be a SharePoint document library folder (upload only).">
             <Field label="Job name" error={touched && errors.name}>
               <input className={inputCls} value={draft.name} placeholder="e.g. Projects → NAS migration" onChange={(e) => set("name", e.target.value)} autoFocus={!id} />
             </Field>
@@ -137,20 +142,47 @@ export default function JobEditor() {
               <PathField label="Source" value={draft.source} onChange={(v) => set("source", v)} onPick={() => pick("source")} info={pathInfo.source} error={(touched || draft.source) && errors.source} />
               <button
                 type="button"
-                title="Swap source and destination"
+                disabled={sp}
+                title={sp ? "A SharePoint folder can only be the destination" : "Swap source and destination"}
                 onClick={() => setDraft((d) => ({ ...d, source: d.destination, destination: d.source }))}
-                className="mt-[26px] h-8 w-8 grid place-items-center rounded-md border border-line text-fg-2 hover:text-fg hover:bg-surface-3"
+                className="mt-[26px] h-8 w-8 grid place-items-center rounded-md border border-line text-fg-2 hover:text-fg hover:bg-surface-3 disabled:opacity-40 disabled:pointer-events-none"
               >
                 <ArrowDownUp size={14} className="rotate-90" />
               </button>
-              <PathField label="Destination" value={draft.destination} onChange={(v) => set("destination", v)} onPick={() => pick("destination")} info={pathInfo.destination} error={(touched || draft.destination) && errors.destination} />
+              {draft.sharepoint ? (
+                <SharePointField target={draft.sharepoint} onChange={() => setSpOpen(true)} onClear={() => setSharePoint(null)} />
+              ) : (
+                <PathField
+                  label="Destination"
+                  value={draft.destination}
+                  onChange={(v) => set("destination", v)}
+                  onPick={() => pick("destination")}
+                  info={pathInfo.destination}
+                  error={(touched || draft.destination) && errors.destination}
+                  extra={
+                    <Button variant="secondary" onClick={() => setSpOpen(true)} title="Choose a SharePoint folder" className="shrink-0 w-8 px-0">
+                      <Cloud size={14} />
+                    </Button>
+                  }
+                />
+              )}
             </div>
+            {spOpen && (
+              <SharePointPicker
+                initial={draft.sharepoint}
+                onClose={() => setSpOpen(false)}
+                onPick={(t) => {
+                  setSharePoint(t);
+                  setSpOpen(false);
+                }}
+              />
+            )}
           </Section>
 
           <Section id="mode" title="Sync mode">
             <div className="grid grid-cols-2 gap-3">
               <ModeCard active={draft.mode === "copy"} onClick={() => set("mode", "copy")} title="One-way copy" flag="/E" desc="Copies new and changed files including subfolders. Never deletes anything in the destination." />
-              <ModeCard active={draft.mode === "mirror"} onClick={() => set("mode", "mirror")} title="Mirror" flag="/MIR" desc="Makes the destination identical to the source. Files and folders that exist only in the destination are deleted." warn />
+              <ModeCard active={draft.mode === "mirror"} onClick={() => set("mode", "mirror")} title="Mirror" flag="/MIR" desc={sp ? "Makes the SharePoint folder match the source. Items that exist only in SharePoint are deleted to the site recycle bin." : "Makes the destination identical to the source. Files and folders that exist only in the destination are deleted."} warn />
             </div>
             {draft.mode === "mirror" && (
               <div className="flex gap-2.5 rounded-md border border-[color-mix(in_srgb,var(--c-extra)_45%,transparent)] bg-[color-mix(in_srgb,var(--c-extra)_8%,transparent)] p-3 text-[12.5px] animate-in">
@@ -180,6 +212,13 @@ export default function JobEditor() {
           </Section>
 
           <Section id="options" title="Copy options">
+            {sp && (
+              <div className="flex gap-2.5 rounded-md border border-line bg-surface-2 p-3 text-[12.5px] text-fg-2">
+                <Info size={15} className="shrink-0 mt-px" />
+                <div>Uploads keep each file's modified and created dates. NTFS permissions, attributes and backup mode do not apply to SharePoint; files take the library's permissions.</div>
+              </div>
+            )}
+            {!sp && (
             <div className="grid grid-cols-2 gap-x-6">
               <Toggle checked={draft.options.copyAttributes} onChange={(v) => setO("copyAttributes", v)} label="Copy attributes & timestamps" hint="/COPY:DAT /DCOPY:DAT" />
               <Toggle checked={draft.options.copySecurity} onChange={(v) => setO("copySecurity", v)} label="Copy NTFS permissions & owner" hint="/COPY:DATSO — needs rights on both ends. From a NAS (e.g. Synology), robocopy re-copies every file: change times never match" />
@@ -194,7 +233,8 @@ export default function JobEditor() {
                 hint="/ZB — restartable, falls back to backup privilege"
               />
             </div>
-            {draft.options.backupMode && (
+            )}
+            {!sp && draft.options.backupMode && (
               <div className="flex gap-2.5 rounded-md border border-line bg-surface-2 p-3 text-[12.5px] text-fg-2 animate-in">
                 <ShieldAlert size={15} className="shrink-0 mt-px text-warn" />
                 <div>
@@ -203,10 +243,10 @@ export default function JobEditor() {
               </div>
             )}
             <div className="grid grid-cols-4 gap-4 pt-2">
-              <Field label="Threads" hint={draft.options.threads > 1 ? "/MT for copying; previews scan single-threaded" : "Single-threaded"}>
-                <NumberInput value={draft.options.threads} min={1} max={128} onChange={(v) => setO("threads", v)} />
+              <Field label={sp ? "Parallel uploads" : "Threads"} hint={sp ? "1–8 files at once; SharePoint throttles beyond that" : draft.options.threads > 1 ? "/MT for copying; previews scan single-threaded" : "Single-threaded"}>
+                <NumberInput value={draft.options.threads} min={1} max={sp ? 8 : 128} onChange={(v) => setO("threads", v)} />
               </Field>
-              <Field label="Retries" hint="/R">
+              <Field label="Retries" hint={sp ? "per request; throttling waits don't count" : "/R"}>
                 <NumberInput value={draft.options.retries} min={0} max={1000} onChange={(v) => setO("retries", v)} />
               </Field>
               <Field label="Wait between retries" hint="/W">
@@ -275,6 +315,7 @@ export default function JobEditor() {
         <aside className="sticky top-24 space-y-4">
           <Card title="Summary">
             <dl className="text-[12.5px] space-y-2">
+              <Row k="Engine" v={sp ? "SharePoint (Microsoft Graph)" : "robocopy"} />
               <Row k="Mode" v={draft.mode === "mirror" ? "Mirror (/MIR)" : "One-way copy (/E)"} />
               <Row k="Excludes" v={`${draft.filters.excludeFiles.length} file masks · ${draft.filters.excludeDirs.length + (draft.filters.excludeSystemFolders ? SYSTEM_FOLDERS.length : 0)} folders`} />
               <Row k="Attributes" v={[draft.filters.excludeHidden && "no hidden", draft.filters.excludeSystem && "no system"].filter(Boolean).join(", ") || "all files"} />
@@ -302,7 +343,9 @@ export default function JobEditor() {
             <pre className="font-mono text-[11.5px] leading-[1.55] text-fg-2 whitespace-pre-wrap break-all selectable max-h-64 overflow-auto">{cmd}</pre>
             <div className="mt-2 text-[11.5px] text-fg-3 flex gap-1.5">
               <Info size={13} className="shrink-0 mt-px" />
-              Preview runs the same command with /L (list only), so the delta matches what will be copied.
+              {sp
+                ? "Preview reads the library's changes (Graph delta) and compares them with the source, using the same filters as the upload."
+                : "Preview runs the same command with /L (list only), so the delta matches what will be copied."}
             </div>
           </Card>
         </aside>
@@ -332,7 +375,31 @@ function Row({ k, v }: { k: string; v: string }) {
   );
 }
 
-function PathField({ label, value, onChange, onPick, info, error }: { label: string; value: string; onChange: (v: string) => void; onPick: () => void; info: { exists: boolean; isUnc: boolean; message?: string } | null; error?: string | false }) {
+function SharePointField({ target, onChange, onClear }: { target: SpTarget; onChange: () => void; onClear: () => void }) {
+  return (
+    <Field
+      label={
+        <span className="flex items-center gap-2">
+          Destination
+          <span className="font-mono text-[10px] px-1 rounded bg-accent-soft text-accent">SHAREPOINT</span>
+        </span>
+      }
+      hint={`${target.siteName} › ${target.driveName}${target.folderPath ? " › " + target.folderPath.split("/").join(" › ") : ""}`}
+    >
+      <div className="flex gap-1.5">
+        <input className={clsx(inputCls, "font-mono text-[12.5px] text-fg-2")} value={target.webUrl} readOnly title={target.webUrl} />
+        <Button variant="secondary" onClick={onChange} title="Change SharePoint folder" className="shrink-0 w-8 px-0">
+          <Cloud size={14} />
+        </Button>
+        <Button variant="secondary" onClick={onClear} title="Use a local or UNC destination instead" className="shrink-0 w-8 px-0">
+          <X size={14} />
+        </Button>
+      </div>
+    </Field>
+  );
+}
+
+function PathField({ label, value, onChange, onPick, info, error, extra }: { label: string; value: string; onChange: (v: string) => void; onPick: () => void; info: { exists: boolean; isUnc: boolean; message?: string } | null; error?: string | false; extra?: ReactNode }) {
   return (
     <Field
       label={
@@ -349,6 +416,7 @@ function PathField({ label, value, onChange, onPick, info, error }: { label: str
         <Button variant="secondary" onClick={onPick} title="Browse" className="shrink-0 w-8 px-0">
           <FolderOpen size={14} />
         </Button>
+        {extra}
       </div>
     </Field>
   );

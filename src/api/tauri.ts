@@ -38,6 +38,17 @@ export function createTauriBackend(): Backend {
       const r = await open({ directory: true, multiple: false, defaultPath: initial || undefined });
       return typeof r === "string" ? r : null;
     },
+    spListProfiles: () => invoke("sp_list_profiles"),
+    spSaveProfile: (profile) => invoke("sp_save_profile", { profile }),
+    spDeleteProfile: (id) => invoke("sp_delete_profile", { id }),
+    spSignIn: (profileId) => invoke("sp_sign_in", { profileId }),
+    spCancelSignIn: () => invoke("sp_cancel_sign_in"),
+    spSearchSites: (profileId, query) => invoke("sp_search_sites", { profileId, query }),
+    spSiteByUrl: (profileId, url) => invoke("sp_site_by_url", { profileId, url }),
+    spListDrives: (profileId, siteId) => invoke("sp_list_drives", { profileId, siteId }),
+    spDriveRoot: (profileId, driveId) => invoke("sp_drive_root", { profileId, driveId }),
+    spListFolders: (profileId, driveId, itemId) => invoke("sp_list_folders", { profileId, driveId, itemId }),
+    spCreateFolder: (profileId, driveId, parentId, name) => invoke("sp_create_folder", { profileId, driveId, parentId, name }),
     onProgress: (cb) => sub<Progress>("run-progress", cb),
     onFinished: (cb) => sub<RunFinished>("run-finished", cb),
   };

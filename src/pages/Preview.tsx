@@ -75,12 +75,14 @@ export default function Preview() {
         }
       />
       <div className="p-7 space-y-5">
-        {scanning && <ScanProgress p={p!} title="Comparing source and destination…" changes={{ files: p!.filesDone, bytes: p!.bytesDone }} mirror={job?.mode === "mirror"} />}
+        {scanning && <ScanProgress p={p!} title="Comparing source and destination…" changes={{ files: p!.filesDone, bytes: p!.bytesDone }} mirror={job?.mode === "mirror"} sharepoint={!!job?.sharepoint} />}
 
         {!run && !scanning && (
           <div className="card">
             <Empty icon={<Eye size={36} />} title="No preview yet">
-              The preview runs robocopy in list-only mode (/L) with this job's exact options and filters.
+              {job?.sharepoint
+                ? "The preview compares the source with the SharePoint folder using this job's filters, and flags names SharePoint will reject. Nothing is uploaded."
+                : "The preview runs robocopy in list-only mode (/L) with this job's exact options and filters."}
               <div className="mt-4">
                 <Button variant="primary" icon={<Eye size={14} />} onClick={startPreview}>
                   Run preview

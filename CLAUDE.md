@@ -1,0 +1,25 @@
+# Syncdeck
+
+Windows desktop sync console. Tauri 2 (Rust) + React/TypeScript (Vite, Tailwind 4, Recharts, zustand), SQLite.
+
+## Layout
+- `src/` UI. Pages talk only to `api/backend.ts`; `api/tauri.ts` = Rust, `api/mock.ts` = in-browser demo (used by `npm run dev`).
+- `src-tauri/src/engine/` `SyncEngine` trait; `router.rs` picks per job: robocopy (local/UNC, default) or `sharepoint/` (Graph upload).
+- `src-tauri/src/runs.rs` orchestration/progress; `store.rs` jobs+runs DB; `sp_commands.rs` SharePoint Tauri commands.
+- `docs/` user docs (SharePoint setup, auth, troubleshooting). `CHANGELOG.md` Keep a Changelog.
+
+## Commands
+- `npm run dev` UI on mock data (launch.json "web", port 1420)
+- `npm run build` type-check + bundle
+- `npm run tauri dev` real app
+- `cd src-tauri; cargo test --lib` unit tests (fast). `cargo test` also runs the e2e robocopy test (builds C:\SyncTest, slow).
+
+## Conventions
+- serde camelCase; `model.rs` mirrors `src/lib/types.ts`: change both.
+- Engines emit `EngineEvent`s only; nothing above `engine/` knows which engine ran.
+- Secrets/tokens only in Windows Credential Manager (`engine/sharepoint/credman.rs`), never in SQLite or logs.
+- Update `CHANGELOG.md` [Unreleased] with every user-visible change.
+
+## Do not touch
+- Updater signing key/pubkey in `tauri.conf.json`; release workflow version checks.
+- `src-tauri/tests/fixtures/` (captured robocopy output).

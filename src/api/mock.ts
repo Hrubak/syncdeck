@@ -1,4 +1,5 @@
 import type { Backend, Unsubscribe } from "./backend";
+import type { SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import {
   emptyClassStats,
   emptyTotals,
@@ -602,10 +603,12 @@ export function createMockBackend(): Backend {
       return window.prompt("Folder path (mock picker):", "D:\\Data") || null;
     },
     async validatePath(path) {
+      if (/^https:\/\//i.test(path.trim())) return { exists: true, isUnc: false };
       const isUnc = path.startsWith("\\\\");
       const ok = /^([a-zA-Z]:\\|\\\\[^\\]+\\[^\\]+)/.test(path);
       return { exists: ok, isUnc, message: ok ? undefined : "Not a drive or UNC path" };
     },
+    ...mockSharePoint(),
     onProgress(cb): Unsubscribe {
       progressSubs.add(cb);
       return () => progressSubs.delete(cb);
@@ -626,5 +629,123 @@ function mkItem(i: number, c: number, path: string, ds: Dataset): ActionItem {
     size: ds.size[i],
     error: cls === "failed" ? [32, 5, 1920][i % 3] : null,
     message: cls === "failed" ? ["The process cannot access the file because it is being used by another process.", "Access is denied.", "The file cannot be accessed by the system."][i % 3] : null,
+  };
+}
+
+// ---- SharePoint (simulated tenant) ----
+
+const SP_KEY = "syncdeck.mock.sp.v1";
+const SP_HOST = "https://contoso.sharepoint.com";
+const SP_SITES = [
+  { id: "site_projects", name: "Projects", path: "/sites/Projects", detail: "Project delivery" },
+  { id: "site_finance", name: "Finance", path: "/sites/Finance", detail: "Finance team" },
+  { id: "site_archive", name: "Archive 2019–2023", path: "/sites/Archive", detail: "Closed projects" },
+  { id: "site_hr", name: "HR", path: "/teams/HR", detail: "People team" },
+];
+const SP_DRIVES: Record<string, string[]> = {
+  site_projects: ["Documents", "Drawings", "Handover"],
+  site_finance: ["Documents", "Invoices"],
+  site_archive: ["Documents"],
+  site_hr: ["Documents"],
+};
+
+interface SpMockState {
+  profiles: SpProfile[];
+  /** folderId -> child folders */
+  folders: Record<string, SpNode[]>;
+}
+
+function spLoad(): SpMockState {
+  try {
+    const raw = localStorage.getItem(SP_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    /* fall through */
+  }
+  return {
+    profiles: [{ id: "sp_demo", label: "Contoso (demo)", tenant: "contoso.onmicrosoft.com", clientId: "00000000-0000-0000-0000-000000000000", mode: "delegated", account: "admin@contoso.com", hasCredential: true }],
+    folders: {},
+  };
+}
+function spSave(st: SpMockState) {
+  localStorage.setItem(SP_KEY, JSON.stringify(st));
+}
+const spDelay = <T,>(v: T, ms = 250) => new Promise<T>((r) => setTimeout(() => r(v), ms));
+
+function spDriveUrl(driveId: string): string {
+  const [siteId, name] = driveId.split("::");
+  const site = SP_SITES.find((x) => x.id === siteId)!;
+  return `${SP_HOST}${site.path}/${encodeURIComponent(name === "Documents" ? "Shared Documents" : name)}`;
+}
+
+function spChildren(st: SpMockState, folderId: string, webUrl: string): SpNode[] {
+  if (!st.folders[folderId]) {
+    const depth = folderId.split("/").length;
+    const names = depth > 4 ? [] : CLIENTS.slice(0, 6 - depth).map((c, i) => (depth % 2 ? c : STAGES[i % STAGES.length]));
+    st.folders[folderId] = names.map((n) => ({ id: `${folderId}/${n}`, name: n, webUrl: `${webUrl}/${encodeURIComponent(n)}`, detail: `${depth > 3 ? 0 : 4} items`, hasChildren: depth <= 3 }));
+    spSave(st);
+  }
+  return st.folders[folderId];
+}
+
+function mockSharePoint() {
+  return {
+    async spListProfiles() {
+      return spDelay(spLoad().profiles, 80);
+    },
+    async spSaveProfile(p: SpProfileInput) {
+      const st = spLoad();
+      const existing = st.profiles.find((x) => x.id === p.id);
+      const prof: SpProfile = { id: existing?.id ?? uid("sp"), label: p.label || p.tenant, tenant: p.tenant, clientId: p.clientId, mode: p.mode, account: existing?.account ?? null, hasCredential: p.mode === "clientCredentials" ? !!p.clientSecret || !!existing?.hasCredential : !!existing?.hasCredential };
+      st.profiles = existing ? st.profiles.map((x) => (x.id === prof.id ? prof : x)) : [...st.profiles, prof];
+      spSave(st);
+      return spDelay(prof);
+    },
+    async spDeleteProfile(id: string) {
+      const st = spLoad();
+      st.profiles = st.profiles.filter((p) => p.id !== id);
+      spSave(st);
+    },
+    async spSignIn(profileId: string) {
+      const st = spLoad();
+      const p = st.profiles.find((x) => x.id === profileId);
+      if (!p) throw new Error("Connection not found");
+      p.hasCredential = true;
+      p.account = p.mode === "delegated" ? "admin@contoso.com" : "app-only";
+      spSave(st);
+      return spDelay(p, 900);
+    },
+    async spCancelSignIn() {},
+    async spSearchSites(_profileId: string, query: string) {
+      const q = query.trim().toLowerCase();
+      return spDelay(SP_SITES.filter((x) => !q || q === "*" || x.name.toLowerCase().includes(q)).map((x) => ({ id: x.id, name: x.name, webUrl: SP_HOST + x.path, detail: SP_HOST + x.path, hasChildren: true })));
+    },
+    async spSiteByUrl(_profileId: string, url: string) {
+      const site = SP_SITES.find((x) => url.toLowerCase().includes(x.path.toLowerCase()));
+      if (!site) throw new Error("Site not found (mock knows /sites/Projects, /sites/Finance, /sites/Archive, /teams/HR)");
+      return spDelay({ id: site.id, name: site.name, webUrl: SP_HOST + site.path, detail: SP_HOST + site.path, hasChildren: true });
+    },
+    async spListDrives(_profileId: string, siteId: string) {
+      return spDelay((SP_DRIVES[siteId] ?? []).map((n) => ({ id: `${siteId}::${n}`, name: n, webUrl: spDriveUrl(`${siteId}::${n}`), detail: "Document library", hasChildren: true })));
+    },
+    async spDriveRoot(_profileId: string, driveId: string) {
+      return spDelay({ id: `${driveId}::root`, name: "root", webUrl: spDriveUrl(driveId), detail: null, hasChildren: true }, 120);
+    },
+    async spListFolders(_profileId: string, driveId: string, itemId: string) {
+      const st = spLoad();
+      const url = itemId.endsWith("::root") ? spDriveUrl(driveId) : (Object.values(st.folders).flat().find((f) => f.id === itemId)?.webUrl ?? spDriveUrl(driveId));
+      return spDelay(spChildren(st, itemId, url));
+    },
+    async spCreateFolder(_profileId: string, driveId: string, parentId: string, name: string) {
+      if (/["*:<>?|#]/.test(name)) throw new Error(`Name contains a character SharePoint does not allow: ${name}`);
+      const st = spLoad();
+      const parentUrl = parentId.endsWith("::root") ? spDriveUrl(driveId) : (Object.values(st.folders).flat().find((f) => f.id === parentId)?.webUrl ?? spDriveUrl(driveId));
+      const kids = spChildren(st, parentId, parentUrl);
+      const node: SpNode = { id: `${parentId}/${name}`, name, webUrl: `${parentUrl}/${encodeURIComponent(name)}`, detail: "0 items", hasChildren: false };
+      st.folders[parentId] = [...kids, node].sort((a, b) => a.name.localeCompare(b.name));
+      st.folders[node.id] = [];
+      spSave(st);
+      return spDelay(node);
+    },
   };
 }

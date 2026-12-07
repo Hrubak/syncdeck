@@ -12,6 +12,7 @@ pub mod items;
 pub mod model;
 pub mod runs;
 pub mod scheduler;
+pub mod sp_commands;
 pub mod store;
 
 use std::sync::Arc;
@@ -26,8 +27,10 @@ use runs::{now_iso, Emitter, RunManager};
 use store::Store;
 
 pub struct AppState {
-    store: Arc<Store>,
-    runs: Arc<RunManager>,
+    pub(crate) store: Arc<Store>,
+    pub(crate) runs: Arc<RunManager>,
+    pub(crate) sp: Arc<engine::sharepoint::SharePointEngine>,
+    pub(crate) sign_in_cancel: Arc<std::sync::atomic::AtomicBool>,
 }
 
 struct TauriEmitter(AppHandle);
@@ -60,6 +63,9 @@ fn validate(d: &JobDraft) -> R<()> {
     }
     if d.source.trim().is_empty() || d.destination.trim().is_empty() {
         return Err("Source and destination are required".into());
+    }
+    if d.is_sharepoint() {
+        return Ok(()); // destination is a SharePoint folder; the engine checks the source
     }
     let a = engine::robocopy::parser::norm_root(&clean_root(&d.source));
     let b = engine::robocopy::parser::norm_root(&clean_root(&d.destination));
@@ -184,6 +190,10 @@ fn command_line(s: State<AppState>, job: JobDraft, kind: RunKind) -> String {
 
 #[tauri::command]
 async fn validate_path(path: String) -> PathInfo {
+    if path.trim().to_lowercase().starts_with("https://") {
+        // SharePoint folders are checked by the picker and at run time.
+        return PathInfo { exists: true, is_unc: false, message: None };
+    }
     let is_unc = path.starts_with("\\\\");
     let p = clean_root(&path);
     if p.is_empty() {
@@ -214,9 +224,12 @@ pub fn run() {
             std::fs::create_dir_all(&dir)?;
             let store = Arc::new(Store::open(&dir.join("syncdeck.db")).map_err(|e| format!("database: {e}"))?);
             let _ = store.fail_stale_runs();
-            let runs = RunManager::new(Arc::new(RobocopyEngine), store.clone(), Arc::new(TauriEmitter(app.handle().clone())), dir.join("logs"));
+            let sp_state = Arc::new(engine::sharepoint::state::SpState::open(&dir.join("sharepoint.db")).map_err(|e| format!("sharepoint state: {e}"))?);
+            let sp = Arc::new(engine::sharepoint::SharePointEngine::new(sp_state));
+            let router = engine::router::EngineRouter { default: Arc::new(RobocopyEngine), sharepoint: sp.clone() };
+            let runs = RunManager::new(Arc::new(router), store.clone(), Arc::new(TauriEmitter(app.handle().clone())), dir.join("logs"));
             scheduler::spawn(store.clone(), runs.clone());
-            app.manage(AppState { store, runs });
+            app.manage(AppState { store, runs, sp, sign_in_cancel: sp_commands::new_cancel() });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -233,7 +246,18 @@ pub fn run() {
             folder_breakdown,
             read_log,
             command_line,
-            validate_path
+            validate_path,
+            sp_commands::sp_list_profiles,
+            sp_commands::sp_save_profile,
+            sp_commands::sp_delete_profile,
+            sp_commands::sp_sign_in,
+            sp_commands::sp_cancel_sign_in,
+            sp_commands::sp_search_sites,
+            sp_commands::sp_site_by_url,
+            sp_commands::sp_list_drives,
+            sp_commands::sp_drive_root,
+            sp_commands::sp_list_folders,
+            sp_commands::sp_create_folder
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

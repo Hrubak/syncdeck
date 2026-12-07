@@ -280,6 +280,9 @@ impl Parser {
                 "Newer" => Some(ActionClass::Newer),
                 "Older" => Some(ActionClass::Older),
                 "Changed" => Some(ActionClass::Changed),
+                // Change-time-only difference. Listed (and copied) by default on older
+                // robocopy builds such as Server 2019; Windows 11 lists them only with /IM.
+                "Modified" => Some(ActionClass::Modified),
                 "*EXTRA File" => Some(ActionClass::Extra),
                 // Listed only with /IS /IT: unchanged, not an action.
                 "Same" | "Tweaked" | "same" | "tweaked" => None,

@@ -58,7 +58,7 @@ export default function LiveRun() {
 
   const v = pct(p.bytesDone, p.bytesTotal);
   const scanning = p.phase === "scanning" || p.phase === "starting";
-  const classes: ActionClass[] = job?.mode === "mirror" ? ["new", "newer", "changed", "older", "extra", "failed"] : ["new", "newer", "changed", "older", "failed"];
+  const classes: ActionClass[] = job?.mode === "mirror" ? ["new", "newer", "changed", "modified", "older", "extra", "failed"] : ["new", "newer", "changed", "modified", "older", "failed"];
 
   return (
     <div>

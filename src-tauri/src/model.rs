@@ -47,10 +47,13 @@ pub enum ActionClass {
     Failed = 5,
     NewDir = 6,
     ExtraDir = 7,
+    /// Same size and timestamp, different NTFS change time (robocopy "Modified").
+    /// Older robocopy builds copy these by default; Windows 11 lists them only with /IM.
+    Modified = 8,
 }
 
 impl ActionClass {
-    pub const ALL: [ActionClass; 8] = [
+    pub const ALL: [ActionClass; 9] = [
         ActionClass::New,
         ActionClass::Newer,
         ActionClass::Changed,
@@ -59,13 +62,14 @@ impl ActionClass {
         ActionClass::Failed,
         ActionClass::NewDir,
         ActionClass::ExtraDir,
+        ActionClass::Modified,
     ];
     pub fn from_u8(v: u8) -> Option<Self> {
         Self::ALL.get(v as usize).copied()
     }
     /// Files that will be (or were) transferred.
     pub fn is_copy(self) -> bool {
-        matches!(self, ActionClass::New | ActionClass::Newer | ActionClass::Changed | ActionClass::Older)
+        matches!(self, ActionClass::New | ActionClass::Newer | ActionClass::Changed | ActionClass::Older | ActionClass::Modified)
     }
     pub fn is_dir(self) -> bool {
         matches!(self, ActionClass::NewDir | ActionClass::ExtraDir)
@@ -167,6 +171,8 @@ pub struct ClassStats {
     pub failed: ClassStat,
     pub new_dir: ClassStat,
     pub extra_dir: ClassStat,
+    #[serde(default)]
+    pub modified: ClassStat,
 }
 
 impl ClassStats {
@@ -180,6 +186,7 @@ impl ClassStats {
             ActionClass::Failed => &mut self.failed,
             ActionClass::NewDir => &mut self.new_dir,
             ActionClass::ExtraDir => &mut self.extra_dir,
+            ActionClass::Modified => &mut self.modified,
         }
     }
     pub fn get(&self, c: ActionClass) -> ClassStat {
@@ -192,6 +199,7 @@ impl ClassStats {
             ActionClass::Failed => self.failed,
             ActionClass::NewDir => self.new_dir,
             ActionClass::ExtraDir => self.extra_dir,
+            ActionClass::Modified => self.modified,
         }
     }
     pub fn add(&mut self, c: ActionClass, bytes: u64) {
@@ -201,7 +209,7 @@ impl ClassStats {
     }
     pub fn copy_totals(&self) -> ClassStat {
         let mut t = ClassStat::default();
-        for c in [ActionClass::New, ActionClass::Newer, ActionClass::Changed, ActionClass::Older] {
+        for c in [ActionClass::New, ActionClass::Newer, ActionClass::Changed, ActionClass::Older, ActionClass::Modified] {
             let s = self.get(c);
             t.files += s.files;
             t.bytes += s.bytes;
@@ -314,6 +322,7 @@ pub struct ClassCounts {
     pub failed: u64,
     pub new_dir: u64,
     pub extra_dir: u64,
+    pub modified: u64,
 }
 
 impl ClassCounts {
@@ -327,6 +336,7 @@ impl ClassCounts {
             ActionClass::Failed => self.failed += 1,
             ActionClass::NewDir => self.new_dir += 1,
             ActionClass::ExtraDir => self.extra_dir += 1,
+            ActionClass::Modified => self.modified += 1,
         }
     }
 }

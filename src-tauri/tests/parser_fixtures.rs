@@ -273,3 +273,43 @@ fn folder_headers_sum_to_summary_totals() {
         assert!(!last.is_empty(), "{name}: no folder headers");
     }
 }
+
+/// Older robocopy builds (Server 2019) list "Modified" files: same size and timestamp,
+/// different change time. They are copied by default there and counted as Copied, so the
+/// parser must classify them, or the delta misses most of the transfer.
+#[test]
+fn modified_label_from_server_2019() {
+    let text = [
+        "\u{feff}\r\n",
+        r"	                   3	C:\SyncTest\src\", "\r\n",
+        r"	    Modified  		  638059	C:\SyncTest\src\a.pdf", "\r\n",
+        r"	    Modified  		 1244484	C:\SyncTest\src\b.pdf", "\r\n",
+        r"	    New File  		     100	C:\SyncTest\src\c.txt", "\r\n",
+        r"	  *EXTRA File 		      50	C:\SyncTest\dst\old.txt", "\r\n",
+        "\r\n------------------------------------------------------------------------------\r\n\r\n",
+        "                    Total         Copied      Skipped  Mismatch    FAILED      Extras\r\n",
+        "    Dirs :              1              0            1         0         0           0\r\n",
+        "   Files :              3              3            0         0         0           1\r\n",
+        "   Bytes :        1882643        1882643            0         0         0          50\r\n",
+        "   Times :        0:00:00        0:00:00                          0:00:00     0:00:00\r\n",
+    ]
+    .concat();
+    for chunk in [1, 7, 4096] {
+        let mut p = Parser::new(&[SRC, DST], false);
+        let mut ev = Vec::new();
+        let chars: Vec<char> = text.chars().collect();
+        for c in chars.chunks(chunk) {
+            ev.extend(p.feed(&c.iter().collect::<String>()));
+        }
+        ev.extend(p.finish());
+        assert_eq!(p.unknown_labels, 0, "chunk {chunk}");
+        let a = agg(&ev);
+        let modified: Vec<_> = a.items.iter().filter(|i| i.0 == ActionClass::Modified).collect();
+        assert_eq!(modified.len(), 2);
+        assert!(ActionClass::Modified.is_copy());
+        let copy_bytes: u64 = a.items.iter().filter(|i| i.0.is_copy()).map(|i| i.2).sum();
+        let (_, files, bytes) = a.summary.expect("summary");
+        assert_eq!(files.copied, 3);
+        assert_eq!(copy_bytes, bytes.copied);
+    }
+}

@@ -110,7 +110,7 @@ export default function Preview() {
               <ActionList
                 runId={run.id}
                 byClass={run.byClass}
-                classes={run.mode === "mirror" ? ["new", "newer", "changed", "older", "extra", "extraDir", "newDir"] : ["new", "newer", "changed", "older", "newDir"]}
+                classes={run.mode === "mirror" ? ["new", "newer", "changed", "modified", "older", "extra", "extraDir", "newDir"] : ["new", "newer", "changed", "modified", "older", "newDir"]}
                 selected={picked}
                 onSelect={setPicked}
               />

@@ -22,6 +22,7 @@
   --c-new: #257de0;
   --c-newer: #00b894;
   --c-changed: #6a4ce2;
+  --c-modified: #f2a600;
   --c-older: #ee7fac;
   --c-extra: #f47230;
   --c-same: #b4bac4;
@@ -56,6 +57,7 @@
   --c-new: #338ced;
   --c-newer: #00a888;
   --c-changed: #9887ef;
+  --c-modified: #d28e05;
   --c-older: #e24d8b;
   --c-extra: #e76624;
   --c-same: #4a515e;

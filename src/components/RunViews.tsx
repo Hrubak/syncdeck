@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertOctagon, FilePlus2, FileX2, Files, FolderTree, RefreshCw, SkipForward } from "lucide-react";
+import { AlertOctagon, AlertTriangle, FilePlus2, FileX2, Files, FolderTree, RefreshCw, SkipForward } from "lucide-react";
 import { api } from "../api";
 import { Card, Kpi } from "./ui";
 import { ClassDonut, ClassLegendTable, ClassStackBar, TopFoldersChart } from "./charts";
@@ -10,13 +10,16 @@ import { CLASS_META, CHART_CLASSES } from "../lib/classes";
 /** KPI row: what changes, in files and bytes. */
 export function DeltaKpis({ run }: { run: RunSummary }) {
   const c = run.byClass;
-  const upd = { files: c.newer.files + c.changed.files + c.older.files, bytes: c.newer.bytes + c.changed.bytes + c.older.bytes };
+  const mod = c.modified ?? { files: 0, bytes: 0 };
+  const upd = { files: c.newer.files + c.changed.files + mod.files + c.older.files, bytes: c.newer.bytes + c.changed.bytes + mod.bytes + c.older.bytes };
+  const parts: [string, number][] = [["newer", c.newer.files], ["changed", c.changed.files], ...(mod.files ? ([["modified", mod.files]] as [string, number][]) : []), ["older", c.older.files]];
   const isPreview = run.kind === "preview";
   return (
+    <>
     <div className="grid grid-cols-5 gap-4">
       <Kpi big label={isPreview ? "To transfer" : "Transferred"} icon={<Files size={13} />} value={fmtBytes(run.bytes.copied)} sub={`${fmtCount(run.files.copied)} files`} color="var(--accent)" />
       <Kpi label="New" icon={<FilePlus2 size={13} />} value={fmtCount(c.new.files)} sub={fmtBytes(c.new.bytes)} color={CLASS_META.new.color} />
-      <Kpi label="Updated (newer / changed / older)" icon={<RefreshCw size={13} />} value={fmtCount(upd.files)} sub={`${fmtBytes(upd.bytes)} · ${fmtCount(c.newer.files)} / ${fmtCount(c.changed.files)} / ${fmtCount(c.older.files)}`} color={CLASS_META.newer.color} />
+      <Kpi label={`Updated (${parts.map(([l]) => l).join(" / ")})`} icon={<RefreshCw size={13} />} value={fmtCount(upd.files)} sub={`${fmtBytes(upd.bytes)} · ${parts.map(([, n]) => fmtCount(n)).join(" / ")}`} color={CLASS_META.newer.color} />
       <Kpi
         label={run.mode === "mirror" ? (isPreview ? "Extras to delete" : "Extras deleted") : "Extras (kept)"}
         icon={<FileX2 size={13} />}
@@ -26,6 +29,17 @@ export function DeltaKpis({ run }: { run: RunSummary }) {
       />
       <Kpi label="Unchanged (skipped)" icon={<SkipForward size={13} />} value={fmtCount(run.files.skipped)} sub={fmtBytes(run.bytes.skipped)} color="var(--c-same)" />
     </div>
+    {mod.files > 0 && (
+      <div className="mt-3 flex items-start gap-2 rounded-md border border-[color-mix(in_srgb,var(--s-warn)_45%,transparent)] bg-[color-mix(in_srgb,var(--s-warn)_8%,transparent)] px-3 py-2 text-[12px] text-fg-2">
+        <AlertTriangle size={14} className="shrink-0 mt-px text-warn" />
+        <span>
+          <b className="font-medium text-fg">{fmtCount(mod.files)} files ({fmtBytes(mod.bytes)}) are "Modified"</b>: same size and timestamp in both trees, only the NTFS change time differs. This robocopy {isPreview ? "will copy" : "copied"} them
+          anyway. That is common when the source is a NAS or the destination was restored or copied by another tool, and the files are usually identical. Newer Windows
+          builds skip them unless /IM is set.
+        </span>
+      </div>
+    )}
+    </>
   );
 }
 

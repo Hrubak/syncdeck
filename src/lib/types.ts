@@ -14,9 +14,10 @@ export type ActionClass =
   | "extra"
   | "failed"
   | "newDir"
-  | "extraDir";
+  | "extraDir"
+  | "modified";
 
-export const FILE_CLASSES: ActionClass[] = ["new", "newer", "changed", "older", "extra", "failed"];
+export const FILE_CLASSES: ActionClass[] = ["new", "newer", "changed", "modified", "older", "extra", "failed"];
 
 export interface Filters {
   /** Include masks, e.g. ["*.*"] or ["*.rvt", "*.dwg"]. Empty = all files. */
@@ -194,6 +195,7 @@ export const emptyClassStats = (): ClassStats => ({
   failed: { files: 0, bytes: 0 },
   newDir: { files: 0, bytes: 0 },
   extraDir: { files: 0, bytes: 0 },
+  modified: { files: 0, bytes: 0 },
 });
 
 export const emptyTotals = (): Totals => ({ total: 0, copied: 0, skipped: 0, mismatch: 0, failed: 0, extras: 0 });

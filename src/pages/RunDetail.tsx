@@ -32,7 +32,7 @@ export default function RunDetail() {
   if (!run) return <div className="p-7 text-fg-3">Loading…</div>;
 
   const isExec = run.kind === "execute";
-  const classes: ActionClass[] = ["new", "newer", "changed", "older", ...(run.mode === "mirror" || run.byClass.extra.files ? (["extra"] as ActionClass[]) : []), "failed"];
+  const classes: ActionClass[] = ["new", "newer", "changed", "modified", "older", ...(run.mode === "mirror" || run.byClass.extra.files ? (["extra"] as ActionClass[]) : []), "failed"];
 
   return (
     <div>

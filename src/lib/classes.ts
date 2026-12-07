@@ -12,6 +12,7 @@ export const CLASS_META: Record<ActionClass, ClassMeta> = {
   new: { label: "New", short: "NEW", color: "var(--c-new)", description: "Exists only in source" },
   newer: { label: "Newer", short: "NEWER", color: "var(--c-newer)", description: "Source is newer than destination" },
   changed: { label: "Changed", short: "CHG", color: "var(--c-changed)", description: "Same timestamp, different size" },
+  modified: { label: "Modified", short: "MOD", color: "var(--c-modified)", description: "Same size and timestamp, different change time (older robocopy copies these)" },
   older: { label: "Older", short: "OLDER", color: "var(--c-older)", description: "Source is older than destination (overwritten)" },
   extra: { label: "Extra", short: "EXTRA", color: "var(--c-extra)", description: "Only in destination (deleted by mirror)" },
   failed: { label: "Failed", short: "FAIL", color: "var(--s-crit)", description: "Could not be copied" },
@@ -19,4 +20,4 @@ export const CLASS_META: Record<ActionClass, ClassMeta> = {
   extraDir: { label: "Extra dir", short: "DIR-", color: "var(--c-extra)", description: "Directory only in destination" },
 };
 
-export const CHART_CLASSES: ActionClass[] = ["new", "newer", "changed", "older", "extra"];
+export const CHART_CLASSES: ActionClass[] = ["new", "newer", "changed", "modified", "older", "extra"];

@@ -73,7 +73,7 @@ interface Dataset {
   error: Uint16Array;
 }
 
-const CLS_ORDER: ActionClass[] = ["new", "newer", "changed", "older", "extra", "failed"];
+const CLS_ORDER: ActionClass[] = ["new", "newer", "changed", "older", "extra", "failed", "modified"];
 
 /** Class mix depends on job: migrations are mostly "new", incremental mirrors are mostly newer/extra. */
 function buildDataset(seed: number, count: number, mix: number[], root: string, dstRoot: string): Dataset {
@@ -152,8 +152,8 @@ function summarize(ds: Dataset, job: Job, kind: RunKind, status: RunSummary["sta
       byClass[k].bytes = Math.round(byClass[k].bytes * scale);
     }
   }
-  const copyFiles = byClass.new.files + byClass.newer.files + byClass.changed.files + byClass.older.files;
-  const copyBytes = byClass.new.bytes + byClass.newer.bytes + byClass.changed.bytes + byClass.older.bytes;
+  const copyFiles = byClass.new.files + byClass.newer.files + byClass.changed.files + byClass.older.files + byClass.modified.files;
+  const copyBytes = byClass.new.bytes + byClass.newer.bytes + byClass.changed.bytes + byClass.older.bytes + byClass.modified.bytes;
   const sameFiles = Math.round(ds.count * (scale === 1 ? 0.6 : 1.4));
   const sameBytes = sameFiles * 2.4e6;
   const files = emptyTotals();

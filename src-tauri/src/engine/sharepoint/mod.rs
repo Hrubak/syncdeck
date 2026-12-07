@@ -592,6 +592,8 @@ fn upload_one(g: &Graph, st: &SpState, t: &SpTarget, target_id: &str, src: &str,
             let fresh = s.expires.as_deref().and_then(|e| chrono::DateTime::parse_from_rfc3339(e).ok()).is_some_and(|e| e.timestamp() > Utc::now().timestamp() + 300);
             if fresh && s.local_size == size && s.local_mtime == mtime {
                 if let Ok(Some(next)) = g.session_next(&s.url) {
+                    let msg = format!("Resumed upload of {} at byte {next} of {size}", task.rel);
+                    let _ = tx.send((EngineEvent::FileProgress { path: lp.to_string(), size, fraction: next as f64 / size as f64 }, Some(msg)));
                     session = Some((s.url, next));
                 }
             }

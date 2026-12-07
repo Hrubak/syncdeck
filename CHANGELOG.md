@@ -28,6 +28,9 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ### Changed
 - The sidebar footer shows the author under the version.
+- During parallel transfers, the live "current file" follows a file that is still moving instead
+  of staying on one that already finished at 100%.
+- The run log says when an interrupted SharePoint upload resumes, and at which byte.
 
 ## [0.2.0] - 2026-12-07
 

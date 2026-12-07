@@ -162,6 +162,20 @@ Full per-file action lists are **not** written to the database. Instead:
 
 **The signing key.** The private key lives outside the repo, in `%USERPROFILE%\.tauri\syncdeck-updater.key`, and as the `TAURI_SIGNING_PRIVATE_KEY` repository secret. Back the file up. If it is lost, installed copies can no longer verify new releases, and every copy must be reinstalled by hand. The matching public key is in `src-tauri/tauri.conf.json`.
 
+### Live SharePoint test
+
+`src-tauri/tests/sharepoint_live.rs` runs a saved SharePoint job against a real tenant (ignored by default). It snapshots the app's databases into `%TEMP%\syncdeck-live\` with `VACUUM INTO` and works only on that copy, so it never writes to the app's data; tokens come from Credential Manager as in the app.
+
+```powershell
+$env:SYNCDECK_LIVE_JOB = "job_..."; $env:SYNCDECK_LIVE_KIND = "preview"   # or "execute"
+$env:SYNCDECK_LIVE_FRESH = "1"          # take a new snapshot first
+$env:SYNCDECK_LIVE_MODE = "mirror"      # optional: override the job's mode
+$env:SYNCDECK_LIVE_CANCEL_AT = "8388608" # optional: cancel after N bytes (resume test)
+cd src-tauri; cargo test --test sharepoint_live -- --ignored --nocapture
+```
+
+Do not point tests or tools at `%APPDATA%\com.syncdeck.app\*.db` while the app (or `tauri dev`) is running.
+
 ### Test data
 
 `scripts/make-test-tree.ps1` builds `C:\SyncTest` (3.8 GB, 434 files) with:

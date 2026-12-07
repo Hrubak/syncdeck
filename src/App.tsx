@@ -104,9 +104,12 @@ function Sidebar() {
           <span className={clsx("text-[10.5px] font-mono px-1.5 py-0.5 rounded", api.kind === "mock" ? "bg-[color-mix(in_srgb,var(--s-warn)_18%,transparent)] text-warn-text" : "bg-surface-3 text-fg-3")} title={api.kind === "mock" ? "Simulated backend with demo data" : "Rust engine (robocopy)"}>
             {api.kind === "mock" ? "DEMO DATA" : "ENGINE: ROBOCOPY"}
           </span>
-          <button onClick={() => upd.check(true)} className="ml-auto mr-1 text-[10.5px] font-mono text-fg-3 hover:text-fg num" title="Check for updates">
-            {upd.current ? `v${upd.current}` : "Updates"}
-          </button>
+          <div className="ml-auto mr-1 flex flex-col items-end leading-tight">
+            <button onClick={() => upd.check(true)} className="text-[10.5px] font-mono text-fg-3 hover:text-fg num" title="Check for updates">
+              {upd.current ? `v${upd.current}` : "Updates"}
+            </button>
+            <span className="text-[10px] text-fg-3">by Hrubak</span>
+          </div>
           <button onClick={toggleTheme} className="h-7 w-7 grid place-items-center rounded-md text-fg-2 hover:text-fg hover:bg-surface-3" title="Toggle theme" aria-label="Toggle theme">
             {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}
           </button>

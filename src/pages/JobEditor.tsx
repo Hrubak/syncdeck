@@ -182,7 +182,7 @@ export default function JobEditor() {
           <Section id="options" title="Copy options">
             <div className="grid grid-cols-2 gap-x-6">
               <Toggle checked={draft.options.copyAttributes} onChange={(v) => setO("copyAttributes", v)} label="Copy attributes & timestamps" hint="/COPY:DAT /DCOPY:DAT" />
-              <Toggle checked={draft.options.copySecurity} onChange={(v) => setO("copySecurity", v)} label="Copy NTFS permissions & owner" hint="/COPY:DATSO — needs rights on both ends" />
+              <Toggle checked={draft.options.copySecurity} onChange={(v) => setO("copySecurity", v)} label="Copy NTFS permissions & owner" hint="/COPY:DATSO — needs rights on both ends. From a NAS (e.g. Synology), robocopy re-copies every file: change times never match" />
               <Toggle
                 checked={draft.options.backupMode}
                 onChange={(v) => setO("backupMode", v)}

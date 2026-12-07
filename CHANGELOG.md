@@ -6,6 +6,8 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-07
+
 ### Added
 - **SharePoint destinations.** A job can upload a local or UNC folder to a SharePoint Online
   document library folder, through Microsoft Graph. Robocopy stays the engine for local and UNC
@@ -54,5 +56,6 @@ All notable changes to Syncdeck are recorded here. The format follows
 - Robocopy "Modified" files (change time only) are classified and explained, and the job editor
   warns that copying permissions from a NAS re-copies every file.
 
-[Unreleased]: https://github.com/Hrubak/syncdeck/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Hrubak/syncdeck/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Hrubak/syncdeck/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Hrubak/syncdeck/releases/tag/v0.2.0

@@ -1,6 +1,6 @@
 [package]
 name = "syncdeck"
-version = "0.2.0"
+version = "0.3.0"
 description = "Syncdeck - job-based robocopy sync dashboard"
 authors = ["Syncdeck"]
 edition = "2021"

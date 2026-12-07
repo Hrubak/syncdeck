@@ -1,14 +1,50 @@
 # Syncdeck
 
-A desktop sync console for large local/UNC migrations (multi-TB, millions of files). It gives you robocopy's reliability through a job-based workflow:
+[![Latest release](https://img.shields.io/github/v/release/Hrubak/syncdeck)](https://github.com/Hrubak/syncdeck/releases/latest)
 
-**create job → set options/filters → dry-run preview with charts → execute with live graphs → history**
+A Windows desktop console for large file migrations and recurring syncs: multi-terabyte shares, millions of files, local disks or UNC paths. Syncdeck runs **robocopy** underneath and adds what robocopy lacks: saved jobs, an exact dry-run preview with charts, live progress graphs, and a run history.
 
-Tech: Rust engine + Tauri 2 shell, React + TypeScript UI, Recharts, SQLite.
+**create a job → set options and filters → preview the delta → execute with live graphs → review the history**
+
+![Dry-run preview](docs/screenshots/3-dry-run-preview-dark.jpg)
+
+## Install
+
+1. Download `Syncdeck_<version>_x64-setup.exe` from the [latest release](https://github.com/Hrubak/syncdeck/releases/latest). An `.msi` is there too, for managed deployment.
+2. Run it. No admin rights are needed for a per-user install.
+
+**Requirements:** Windows 10, Windows 11, or Windows Server 2019 or later, x64. The setup installs Microsoft Edge WebView2 if it is missing. Robocopy ships with Windows.
+
+**Updates.** Syncdeck checks this repository's releases shortly after it starts and every 6 hours. A new version shows **Update available** in the sidebar and installs with one click. Every update is signature-checked before it runs. Version 0.1.0 had no updater, so install 0.2.0 or later once by hand.
+
+## Features
+
+- **Jobs.** Each job is a named source and destination with saved settings:
+  - **Mode:** copy (`/E`) or mirror (`/MIR`, which deletes extras, with a warning).
+  - **Filters:** include masks, excluded extensions such as `*.dwl2` or `~$*`, excluded folders, and hidden/system files.
+  - **Copy options:** NTFS permissions, backup mode (`/ZB`), retries, and multi-threading (`/MT`).
+  - **Schedule:** run every N minutes or daily at a set time.
+  - The job editor shows the exact robocopy command line as you edit.
+- **Exact dry runs.** The preview runs robocopy with `/L` and the job's own arguments, so it shows the delta the real run will copy:
+  - every file classified as new, newer, changed, older, modified or extra
+  - bytes per class, the largest folders by change, and a searchable list of every action (millions of rows)
+  - folders and files checked, the check rate, and an estimate of the time left, based on the last scan of the same job
+- **Live runs.** Throughput and cumulative-bytes charts, the current file, files/bytes done, ETA, and live counters for copied, extra and failed files. Runs can be cancelled.
+- **History.** Every run keeps its totals, its speed curve, its decoded exit code and its full robocopy log. Failed and deleted items are always kept.
+- **Light and dark themes**, following the system setting by default.
+
+## Tips
+
+- **Copying from a NAS (Synology, QNAP, …): turn off "Copy NTFS permissions & owner"** unless the destination must inherit the NAS's permissions.
+  - With that option on, robocopy compares each file's change time as well. A NAS never reports the same change time as the Windows copy, so every file shows as *Modified* and is copied in full on every run.
+  - In one real 11 TB share, this made 1.2 million identical files look changed.
+  - Without the option, files take their permissions from the destination folder.
+- **Check the extras before running a mirror.** The preview lists every file and folder that the mirror will delete.
+- **Backup mode (`/ZB`) needs elevation.** Run Syncdeck as Administrator, or as a member of Backup Operators, for those jobs. See the known limitations.
 
 ## Screenshots
 
-Captured from the desktop app running the real robocopy engine. The job copies a 60,003-file, 5.7 GB tree; the dry-run predicted exactly the bytes and files that were then copied.
+These were captured from the app running the real robocopy engine. The job copies a 60,003-file, 5.7 GB tree, and the dry run predicted exactly the bytes and files that were then copied.
 
 | Screen | Dark | Light |
 |---|---|---|
@@ -20,78 +56,98 @@ Captured from the desktop app running the real robocopy engine. The job copies a
 | Job detail | ![](docs/screenshots/6-job-detail-dark.jpg) | ![](docs/screenshots/6-job-detail-light.jpg) |
 | History | ![](docs/screenshots/7-history-dark.jpg) | ![](docs/screenshots/7-history-light.jpg) |
 
-## Run it
+## Known limitations
+
+- **Backup mode (`/ZB`) usually needs elevation.** It relies on SeBackupPrivilege, which a normal, filtered admin token does not hold. Without it, robocopy exits with code 16 ("You do not have the Backup and Restore Files user rights"), and Syncdeck shows the run as failed.
+- **Live progress precision:**
+  - **Single-threaded runs** use robocopy's own per-file percentage, so progress is exact.
+  - **Multi-threaded runs (`/MT`):** robocopy prints no per-file percentage. Syncdeck uses the robocopy process's I/O write counter instead, minus its own log writes. That counter tracks the bytes actually written, including partway through a file.
+  - **Server-side copy offload** (ODX or SMB copy-chunk between shares on the same server): the data never passes through the process, so progress advances once per completed file.
+- **Item lists for `/MT` runs are best-effort.** Robocopy interleaves its output lines, and Syncdeck repairs them heuristically. Occasionally a path gets the wrong size. Totals and failure counts come from robocopy's summary table and are exact.
+- **Excluded files in the destination are never deleted**, even by a mirror. Robocopy still counts them in its Extras column. Syncdeck lists only the extras that will be deleted and explains the difference.
+- **Localized robocopy:** the summary table is recognized in any language. Per-file labels (`New File`, `Newer`, …) are matched in English, and unrecognized labels are reported as a warning on the run.
+- **Schedules run only while the app is open.** Daily runs missed while the app was closed are not caught up. An overdue interval job runs shortly after the app starts.
+
+---
+
+## Development
+
+Stack: a Rust engine in a Tauri 2 shell, a React + TypeScript UI, Recharts and SQLite.
 
 ```powershell
 npm install
 npm run tauri dev        # desktop app with the real robocopy engine
 npm run dev              # UI only, in a browser, on simulated demo data
 npm run tauri build      # installer under src-tauri/target/release/bundle
-cd src-tauri; cargo test # args, parser (real fixtures), items, scheduler
+cd src-tauri; cargo test # args, parser (real fixtures), items, scheduler, end-to-end
 ```
 
 The UI picks its backend automatically. Inside Tauri it uses the Rust engine. In a plain browser it uses `src/api/mock.ts`, a deterministic simulation with jobs of up to 1.25M virtual files. To force demo data inside the app, set `localStorage.syncdeck.forceMock = "1"`.
 
-## Updates and releases
-Installed copies update themselves from this repo's GitHub Releases (`tauri-plugin-updater`).
-- **In the app.** Syncdeck checks `releases/latest/download/latest.json` about 8 s after start and every 6 hours. A newer version shows **Update available** in the sidebar, with its release notes and an **Install and restart** button. Click the version number in the sidebar footer to check by hand. Installing is refused while a sync is running, because the installer closes the app.
-- **Integrity.** Every installer is signed. The app verifies the signature against the public key in `src-tauri/tauri.conf.json` before running the installer (NSIS, passive mode).
-- **Publishing a release.** Bump `version` in `src-tauri/tauri.conf.json`, `src-tauri/Cargo.toml` and `package.json`, commit, then push a matching tag:
-  ```powershell
-  git tag v0.3.0; git push origin v0.3.0
-  ```
-  `.github/workflows/release.yml` checks that the tag matches the version, runs the tests, builds on `windows-latest`, signs the build with the `TAURI_SIGNING_PRIVATE_KEY` repository secret, and publishes the release with the installers, `.sig` files and `latest.json`.
-- **Signing key.** The private key lives outside the repo, in `%USERPROFILE%\.tauri\syncdeck-updater.key`, and as the repository secret. Back it up. If it is lost, installed copies can no longer verify new releases and must be reinstalled by hand.
-- Version 0.1.0 had no updater. Install 0.2.0 once by hand; later versions arrive through the app.
-- The repo must be public for the app to read releases without credentials.
-
-## Architecture
+### Architecture
 
 ```
 src/                         React UI
   api/backend.ts             Backend interface (the only thing pages talk to)
   api/tauri.ts | mock.ts     Rust engine over invoke/events | in-browser simulation
   pages/                     Dashboard, JobEditor, Preview, LiveRun, RunDetail, JobDetail, History
+  lib/updater.ts             update checks and install (tauri-plugin-updater)
 src-tauri/src/
   engine/mod.rs              SyncEngine trait + EngineEvent stream (engine-agnostic)
   engine/robocopy/args.rs    JobDraft -> robocopy arguments
   engine/robocopy/parser.rs  streaming output parser (tested against captured fixtures)
-  engine/robocopy/mod.rs     process runner: spawns robocopy, tails /UNILOG, feeds parser
+  engine/robocopy/mod.rs     process runner: spawns robocopy, tails /UNILOG, feeds the parser
   runs.rs                    orchestration, live progress (4 Hz), speed samples, persistence
   items.rs                   compact in-memory action lists (1M+ rows, ~24 B + path each)
   store.rs                   SQLite: jobs, run summaries, failed/extra items
   scheduler.rs               interval/daily schedules
 ```
 
-**Swapping the engine.** A pure-Rust copier only has to implement `SyncEngine::run` and emit `EngineEvent`s (`Item`, `FileStarted`, `FileProgress`, `FileCompleted`, `Failed`, `Summary`) while honouring the cancel flag. Nothing above `engine/` knows about robocopy.
+**Swapping the engine.** A pure-Rust copier only has to implement `SyncEngine::run`. It emits `EngineEvent`s (`Item`, `DirScanned`, `FileStarted`, `FileProgress`, `FileCompleted`, `Failed`, `Summary`) and honours the cancel flag. Nothing above `engine/` knows about robocopy.
 
 ### How a run works
-- **Preview** runs robocopy with `/L` using exactly the job's arguments, so the delta shown is the delta that will be copied. Every listed action is classified as new, newer, changed, older, extra, new dir or extra dir.
-- **Execute** needs a plan total for % and ETA. It reuses a preview that is less than 30 min old and newer than the last job edit. Otherwise it runs a list-only scan first (the "Building copy plan" phase) and then copies.
-- **Exit codes** are decoded bitwise (1 copied, 2 extras, 4 mismatches, 8 failures, 16 fatal). Below 8 is success, 8–15 is success with warnings (some files failed), and 16 means the run failed.
 
-### Output capture: why `/UNILOG`
-Robocopy's piped stdout is not UTF-16, even with `/UNICODE`. It writes a BOM followed by 8-bit console-codepage text, so Japanese and emoji names become `?` (see `src-tauri/tests/fixtures/FORMAT_NOTES.md`). The engine therefore starts robocopy directly, with no shell and so no quoting issues with `&`, `%` or `^`, and passes `/UNILOG:<file>`. It then tails that UTF-16 log while robocopy runs. The log is lossless and doubles as the per-run log you see in the app, stored in `%APPDATA%\com.syncdeck.app\logs\<job>\<run>.log`.
+- **Preview** runs robocopy with `/L` and exactly the job's arguments. Each listed action is classified as one of: new, newer, changed, older, modified (change time only), extra, new dir, extra dir.
+  - Robocopy prints one header per source folder, with its file count. Syncdeck turns these into live scan progress.
+  - When an earlier run used the same command line, its totals give an approximate percentage.
+- **Execute** needs a plan total for the percentage and the ETA.
+  - It reuses a preview that is less than 30 minutes old and newer than the last edit to the job.
+  - Otherwise it first runs a list-only scan (the "Building copy plan" phase), then copies.
+- **Exit codes** are decoded bitwise: 1 copied, 2 extras, 4 mismatches, 8 failures, 16 fatal. Below 8 is success, 8–15 is success with warnings (some files failed), and 16 means the run failed.
 
-### Storage of million-file runs
+### Why the output is read from `/UNILOG`
+
+Robocopy's piped stdout is not UTF-16, even with `/UNICODE`. It writes a BOM followed by 8-bit console-codepage text, so Japanese and emoji names turn into `?` (see `src-tauri/tests/fixtures/FORMAT_NOTES.md`).
+
+So the engine starts robocopy directly, without a shell, which also avoids quoting problems with `&`, `%` and `^`. It passes `/UNILOG:<file>` and reads that UTF-16 log while robocopy runs. The log is lossless and doubles as the per-run log shown in the app. It is stored as `%APPDATA%\com.syncdeck.app\logs\<job>\<run>.log`.
+
+### Storing million-file runs
+
 Full per-file action lists are **not** written to the database. Instead:
-- The last 4 runs' full lists are kept in memory in a compact arena and paged to the UI on demand. The UI virtualizes the list and only fetches visible pages.
-- **Failed, extra and extra-dir items are always persisted** to SQLite in one batched transaction. After a restart, older runs show those, and the UI says so.
-- Above 5M items in one run, only failed/extra items are kept in memory too, and the run is marked partial.
-- Run summaries (totals, per-class stats, speed samples) are always persisted.
 
-## Known limitations
-- **Backup mode (`/ZB`) usually needs elevation.** It uses SeBackupPrivilege, which a normal, filtered admin token does not hold. Run Syncdeck as Administrator, or as a Backup Operators member, for `/ZB` jobs. Without it, robocopy exits 16 with "You do not have the Backup and Restore Files user rights", which the app surfaces as a failed run.
-- **Live progress precision:**
-  - **Single-threaded** (`threads = 1`): progress uses robocopy's own per-file `%`, so it is exact.
-  - **Multi-threaded** (`/MT`): robocopy prints no per-file %, so progress is not robocopy's own percentage. The fallback is the robocopy process's I/O write counter (`GetProcessIoCounters`), minus its own log writes. That counter tracks bytes actually written, mid-file too.
-  - **Why not destination size:** polling the destination file size was tried and rejected. Robocopy pre-allocates every destination file at full size before writing, so a 1.5 GB file reads as 1.5 GB after 300 ms. This was verified on Windows 11.
-  - **Server-side copy offload** (ODX / SMB copy-chunk between shares on the same server): data never passes through the process. Progress then advances per completed file only.
-  - **`/ZB` restartable mode:** progress percentages are reported per restart chunk, which can make them less smooth.
-- **`/MT` item lists are best-effort.** Interleaved lines are repaired heuristically, but a path can occasionally be attributed to the wrong size. Totals and failure counts come from robocopy's summary table and are exact.
-- **Excluded files in the destination are not deleted (by design).** Robocopy still counts them in its Extras column, but a mirror never removes files that match an exclude filter. The run views list only the deletable extras and add a note explaining the difference.
-- **Localized robocopy:** summary rows are recognized by shape, so they work in any language. Per-file labels (`New File`, `Newer`, …) are matched in English. Unrecognized labels are counted and reported as a warning on the run.
-- **Schedules** run only while the app is open. Daily slots missed while the app was closed are not caught up. An overdue interval job runs shortly after start.
+- **Recent runs:** the full lists of the last 4 runs stay in memory, in a compact arena, and are paged to the UI on demand. The UI virtualizes the list and fetches only the visible pages.
+- **Failed, extra and extra-dir items are always saved** to SQLite in one batched transaction. After a restart, older runs show these items only, and the UI says so.
+- **Very large runs:** above 5M items in one run, only the failed and extra items are kept in memory too, and the run is marked partial.
+- **Run summaries are always saved:** totals, per-class stats and speed samples.
 
-## Test data
-`scripts/make-test-tree.ps1` builds `C:\SyncTest` (3.8 GB, 434 files). The tree includes two 1.5 GB files, hidden/system files, `*.dwl2`, `.git` and `~snapshot` dirs, Czech, Japanese and emoji names, a 340-char path, and a destination with newer, older, changed and extra files. The raw robocopy outputs captured from it live in `src-tauri/tests/fixtures/`.
+### Releases
+
+1. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then commit.
+2. Push a matching tag:
+   ```powershell
+   git tag v0.3.0; git push origin v0.3.0
+   ```
+3. `.github/workflows/release.yml` then runs on `windows-latest`. It checks that the tag matches the version and runs the tests. Then it builds and signs the installers and publishes the release, including the `.sig` files and `latest.json`. Installed copies read that file to find updates.
+
+**The signing key.** The private key lives outside the repo, in `%USERPROFILE%\.tauri\syncdeck-updater.key`, and as the `TAURI_SIGNING_PRIVATE_KEY` repository secret. Back the file up. If it is lost, installed copies can no longer verify new releases, and every copy must be reinstalled by hand. The matching public key is in `src-tauri/tauri.conf.json`.
+
+### Test data
+
+`scripts/make-test-tree.ps1` builds `C:\SyncTest` (3.8 GB, 434 files) with:
+
+- two 1.5 GB files
+- hidden and system files, `*.dwl2` files, and `.git` and `~snapshot` folders
+- Czech, Japanese and emoji names, and a 340-character path
+- a destination that already holds newer, older, changed and extra files
+
+The raw robocopy output captured from this tree is in `src-tauri/tests/fixtures/`.

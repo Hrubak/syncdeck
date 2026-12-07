@@ -31,7 +31,22 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
   - folders and files checked, the check rate, and an estimate of the time left, based on the last scan of the same job
 - **Live runs.** Throughput and cumulative-bytes charts, the current file, files/bytes done, ETA, and live counters for copied, extra and failed files. Runs can be cancelled.
 - **History.** Every run keeps its totals, its speed curve, its decoded exit code and its full robocopy log. Failed and deleted items are always kept.
+- **SharePoint destinations.** Upload a local or UNC folder to a SharePoint Online document library folder, through Microsoft Graph, with the same preview, live graphs and history. See [SharePoint setup](docs/sharepoint-setup.md).
 - **Light and dark themes**, following the system setting by default.
+
+## User guide
+
+1. **New job.** Name it, pick the source folder, and pick the destination:
+   - a local or UNC folder with the folder button, or
+   - a SharePoint folder with the cloud button: choose or add a connection, sign in, then site → library → folder. First time? Follow [SharePoint setup](docs/sharepoint-setup.md).
+2. **Mode.** *One-way copy* never deletes. *Mirror* also deletes what exists only in the destination (for SharePoint, into the site recycle bin).
+3. **Filters and options.** Exclude lock and temp files, folders, hidden and system files. The command card shows exactly what will run.
+4. **Save & preview.** Nothing is copied. Check the classes (new, newer, changed, older, extra) and the **Failed** list: for SharePoint it shows names SharePoint would reject.
+5. **Execute sync.** Watch throughput, ETA and the current file live. A preview less than 30 minutes old is reused as the plan.
+6. **Schedule** the job if it should repeat. The app must be running for schedules to fire.
+7. **History** keeps every run's totals, speed curve, failed items and log.
+
+More: [SharePoint setup](docs/sharepoint-setup.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
 
 ## Tips
 
@@ -94,6 +109,10 @@ src/                         React UI
   lib/updater.ts             update checks and install (tauri-plugin-updater)
 src-tauri/src/
   engine/mod.rs              SyncEngine trait + EngineEvent stream (engine-agnostic)
+  engine/router.rs           picks the engine per job: SharePoint destination -> Graph, else robocopy
+  engine/sharepoint/         Graph engine: auth (PKCE / client credentials), credman (Credential
+                             Manager), graph (REST + throttling), state (sharepoint.db: delta cache,
+                             upload records, resumable sessions), local (filtered scan), names (rules)
   engine/robocopy/args.rs    JobDraft -> robocopy arguments
   engine/robocopy/parser.rs  streaming output parser (tested against captured fixtures)
   engine/robocopy/mod.rs     process runner: spawns robocopy, tails /UNILOG, feeds the parser
@@ -101,9 +120,10 @@ src-tauri/src/
   items.rs                   compact in-memory action lists (1M+ rows, ~24 B + path each)
   store.rs                   SQLite: jobs, run summaries, failed/extra items
   scheduler.rs               interval/daily schedules
+  sp_commands.rs             Tauri commands for SharePoint connections and the picker
 ```
 
-**Swapping the engine.** A pure-Rust copier only has to implement `SyncEngine::run`. It emits `EngineEvent`s (`Item`, `DirScanned`, `FileStarted`, `FileProgress`, `FileCompleted`, `Failed`, `Summary`) and honours the cancel flag. Nothing above `engine/` knows about robocopy.
+**Swapping the engine.** `EngineRouter` chooses the engine per job; robocopy is the default, and SharePoint destinations use the Graph engine. A new engine only has to implement `SyncEngine::run`. It emits `EngineEvent`s (`Item`, `DirScanned`, `FileStarted`, `FileProgress`, `FileCompleted`, `Failed`, `Summary`) and honours the cancel flag. Nothing above `engine/` knows about robocopy.
 
 ### How a run works
 
@@ -132,14 +152,29 @@ Full per-file action lists are **not** written to the database. Instead:
 
 ### Releases
 
-1. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then commit.
-2. Push a matching tag:
+1. Move the `[Unreleased]` entries in `CHANGELOG.md` under a new version heading with today's date (and add user-visible changes there as they land, not at release time).
+2. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then commit.
+3. Push a matching tag:
    ```powershell
    git tag v0.3.0; git push origin v0.3.0
    ```
-3. `.github/workflows/release.yml` then runs on `windows-latest`. It checks that the tag matches the version and runs the tests. Then it builds and signs the installers and publishes the release, including the `.sig` files and `latest.json`. Installed copies read that file to find updates.
+4. `.github/workflows/release.yml` then runs on `windows-latest`. It checks that the tag matches the version and runs the tests. Then it builds and signs the installers and publishes the release, including the `.sig` files and `latest.json`. Installed copies read that file to find updates.
 
 **The signing key.** The private key lives outside the repo, in `%USERPROFILE%\.tauri\syncdeck-updater.key`, and as the `TAURI_SIGNING_PRIVATE_KEY` repository secret. Back the file up. If it is lost, installed copies can no longer verify new releases, and every copy must be reinstalled by hand. The matching public key is in `src-tauri/tauri.conf.json`.
+
+### Live SharePoint test
+
+`src-tauri/tests/sharepoint_live.rs` runs a saved SharePoint job against a real tenant (ignored by default). It snapshots the app's databases into `%TEMP%\syncdeck-live\` with `VACUUM INTO` and works only on that copy, so it never writes to the app's data; tokens come from Credential Manager as in the app.
+
+```powershell
+$env:SYNCDECK_LIVE_JOB = "job_..."; $env:SYNCDECK_LIVE_KIND = "preview"   # or "execute"
+$env:SYNCDECK_LIVE_FRESH = "1"          # take a new snapshot first
+$env:SYNCDECK_LIVE_MODE = "mirror"      # optional: override the job's mode
+$env:SYNCDECK_LIVE_CANCEL_AT = "8388608" # optional: cancel after N bytes (resume test)
+cd src-tauri; cargo test --test sharepoint_live -- --ignored --nocapture
+```
+
+Do not point tests or tools at `%APPDATA%\com.syncdeck.app\*.db` while the app (or `tauri dev`) is running.
 
 ### Test data
 

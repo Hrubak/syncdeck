@@ -135,6 +135,71 @@ pub struct JobDraft {
     pub filters: Filters,
     pub options: Options,
     pub schedule: Schedule,
+    /// Set when the destination is a SharePoint library folder (Graph engine).
+    /// `destination` then holds the folder's web URL, for display.
+    #[serde(default)]
+    pub sharepoint: Option<SpTarget>,
+}
+
+impl JobDraft {
+    pub fn is_sharepoint(&self) -> bool {
+        self.sharepoint.is_some()
+    }
+}
+
+/// A SharePoint location: site -> document library (drive) -> folder.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpTarget {
+    /// Connection (auth profile) used to reach the tenant.
+    pub profile_id: String,
+    pub site_id: String,
+    pub site_name: String,
+    pub drive_id: String,
+    pub drive_name: String,
+    /// driveItem id of the target folder ("root" for the library root).
+    pub folder_id: String,
+    /// Folder path inside the library, "" for the root, "/"-separated.
+    pub folder_path: String,
+    pub web_url: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum SpAuthMode {
+    /// Signed-in user (authorization code + PKCE, loopback redirect).
+    Delegated,
+    /// App-only (client credentials, client secret in Credential Manager).
+    ClientCredentials,
+}
+
+/// An Entra ID app registration used to reach a tenant. Secrets and tokens are not
+/// part of this struct: they live in Windows Credential Manager.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpProfile {
+    pub id: String,
+    pub label: String,
+    pub tenant: String,
+    pub client_id: String,
+    pub mode: SpAuthMode,
+    /// Display only: who signed in (delegated) or "app-only".
+    #[serde(default)]
+    pub account: Option<String>,
+    /// Derived on read: a refresh token or client secret is stored.
+    #[serde(default)]
+    pub has_credential: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpNode {
+    pub id: String,
+    pub name: String,
+    pub web_url: String,
+    /// Sites: description or URL; drives: "Document library"; folders: child count.
+    pub detail: Option<String>,
+    pub has_children: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

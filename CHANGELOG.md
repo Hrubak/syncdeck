@@ -1,0 +1,58 @@
+# Changelog
+
+All notable changes to Syncdeck are recorded here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
+
+## [Unreleased]
+
+### Added
+- **SharePoint destinations.** A job can upload a local or UNC folder to a SharePoint Online
+  document library folder, through Microsoft Graph. Robocopy stays the engine for local and UNC
+  destinations; the engine is picked per job.
+  - **Connections:** Entra ID app registrations, either a signed-in user (browser sign-in) or
+    app-only (client secret). Refresh tokens and secrets are kept in Windows Credential Manager.
+  - **Picker:** choose connection, site (search or paste a URL), library and folder; create a
+    folder in place.
+  - **Preview:** reads the library's changes with Graph delta, classifies each file as new, newer,
+    changed or older like a robocopy dry run, and flags names SharePoint rejects
+    (`" * : < > ? | #`, reserved names such as `CON` or `desktop.ini`, `~$` files, paths over
+    400 characters, files over 250 GB).
+  - **Upload:** up to 8 files in parallel, 10 MiB chunks through resumable upload sessions,
+    automatic waits when SharePoint throttles, and modified/created dates preserved.
+  - **Office files** are not re-uploaded every run after SharePoint rewrites them: Syncdeck
+    remembers the item it uploaded and the local file's size and date.
+  - **Mirror** deletes extras to the site's recycle bin.
+  - Live progress, charts, history and logs work as for robocopy jobs.
+- `CHANGELOG.md`, a User guide section in the README, and longer topics in `docs/`.
+
+### Fixed
+- **Jobs, history and SharePoint connections could be lost on restart.** Syncdeck never wrote its
+  data into the main `.db` files: every row stayed in the `-wal` files, because the app is
+  usually stopped without closing them. If a restart then read the files out of step (here, the
+  dev restart while a second process had the databases open), Syncdeck took them for new
+  databases and created empty tables over the data. Now:
+  - At startup Syncdeck copies the `-wal` into the main file, so the `.db` files hold the data.
+  - If a database has data but no readable tables, Syncdeck stops with an error naming the file
+    instead of setting up an empty database, and leaves the files untouched for recovery.
+
+### Changed
+- The sidebar footer shows the author under the version.
+- During parallel transfers, the live "current file" follows a file that is still moving instead
+  of staying on one that already finished at 100%.
+- The run log says when an interrupted SharePoint upload resumes, and at which byte.
+
+## [0.2.0] - 2026-12-07
+
+### Added
+- Saved robocopy jobs: copy or mirror, filters, copy options, retries, multi-threading, schedules.
+- Exact dry-run previews (`/L`) with per-class totals, largest folders and a searchable action list,
+  plus live scan feedback for long dry runs.
+- Live runs with throughput and cumulative-bytes charts, ETA and cancellation.
+- Run history with totals, speed curves, decoded exit codes and full logs.
+- In-app updates from GitHub releases, signature-checked.
+- Robocopy "Modified" files (change time only) are classified and explained, and the job editor
+  warns that copying permissions from a NAS re-copies every file.
+
+[Unreleased]: https://github.com/Hrubak/syncdeck/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Hrubak/syncdeck/releases/tag/v0.2.0

@@ -191,6 +191,12 @@ impl RunState {
                 if let Some(f) = self.in_flight.get_mut(&path) {
                     f.partial = f.partial.max((fraction * size as f64) as u64);
                 }
+                // Parallel engines: once the shown file has finished, follow a file that is
+                // still moving instead of leaving a completed one on screen at 100%.
+                if path != self.current_file && !self.in_flight.contains_key(&self.current_file) && self.in_flight.contains_key(&path) {
+                    self.current_file = path.clone();
+                    self.current_size = size;
+                }
                 if path == self.current_file {
                     self.current_pct = fraction;
                 }

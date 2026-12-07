@@ -1,0 +1,100 @@
+# Troubleshooting
+
+## Sign-in errors (AADSTS)
+
+| Error | Fix |
+|---|---|
+| `AADSTS7000218` (client_assertion or client_secret required) | App registration → Authentication → **Allow public client flows: Yes**. |
+| `AADSTS50011` (redirect URI mismatch) | Add platform **Mobile and desktop applications** with redirect URI `http://localhost`. |
+| `AADSTS65001` / `AADSTS90094` (consent required) | An admin selects **Grant admin consent** on the app's API permissions. |
+| `AADSTS7000215` (invalid client secret) | The secret is wrong or expired. Create a new one and save it in the connection. Paste the secret's *value*, not its ID. |
+| `AADSTS700016` (application not found) | Wrong client ID, or the tenant field points at a different tenant. |
+| `AADSTS53003` (blocked by Conditional Access) | A policy blocks the sign-in (device, location, app). Ask your Entra admin. |
+| `invalid_grant` during a run | The refresh token expired or was revoked. Open the job's SharePoint picker and sign in again. |
+
+Sign-in times out after 5 minutes. If the browser does not open, check the default browser
+setting in Windows.
+
+## Access denied (403)
+
+The account (or the app, for app-only) cannot write to the library. Check that:
+- the signed-in user has at least *Edit* (Contribute) on the library, or
+- the app has `Sites.ReadWrite.All` with admin consent, or a `Sites.Selected` grant with write
+  access on that site.
+
+## Names SharePoint rejects
+
+The preview lists these as **Failed** with the reason; they are skipped when the job runs:
+- the characters `" * : < > ? | #`
+- reserved names: `CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9` (with any extension),
+  `.lock`, `desktop.ini`, and any name containing `_vti_`
+- file names starting with `~$` (Office owner files; the default filters exclude them already)
+- leading or trailing spaces, and trailing dots
+- a decoded path over 400 characters, counted from the site path, e.g.
+  `/sites/Projects/Shared Documents/…/file.docx`
+- files over 250 GB
+
+Rename the items at the source, or exclude them with a filter.
+
+Note: SharePoint Online itself now accepts `#` and `%`, but `#` breaks links and some sync
+clients, so Syncdeck treats it as a problem.
+
+## Office files
+
+After an upload, SharePoint writes library metadata into Office files (property promotion and
+demotion). Their size and eTag in SharePoint change, even though nobody edited them. A plain
+size/date comparison would then re-upload every Office file on every run.
+
+Syncdeck records, for each file it uploads, the SharePoint item ID and the local file's size and
+modified date. While the local file still matches that record and the item is still the same, the
+file is up to date, whatever its size in SharePoint.
+
+The trade-off: if someone edits that file in SharePoint, Syncdeck does not overwrite the edit
+until the local file changes.
+
+## Throttling
+
+SharePoint limits how fast one app or user can send requests. When it answers `429` or `503`,
+Syncdeck waits for the time SharePoint asks for (`Retry-After`) and tries again; these waits do not
+count against the job's retries. The run log ends with how many requests were throttled.
+
+If a job is throttled a lot, lower **Parallel uploads** in the job (4 is a good start) or schedule
+it outside office hours.
+
+## Interrupted uploads
+
+Large files upload in 10 MiB chunks through an upload session. If a run is cancelled or the
+network drops, the session is remembered. The next attempt (a retry, or the next run, while the
+session is still valid and the local file is unchanged) continues from the last chunk SharePoint
+received.
+
+## Mirror deleted something
+
+Mirror deletes items that exist only in SharePoint. They go to the site's **recycle bin**:
+SharePoint site → Settings → Site contents → Recycle bin. Items stay there 93 days by default.
+Always review the **Extra** list in the preview before the first mirror run.
+
+## The first preview is slow
+
+The first preview of a library reads the whole library with Graph delta (999 items per request),
+because Graph cannot list changes for just one folder in SharePoint. Later previews read only the
+changes since the last run.
+
+## "has data but no readable tables" at startup
+
+Syncdeck found `syncdeck.db` or `sharepoint.db` (in `%APPDATA%\com.syncdeck.app`) with data
+in it but could not read its tables, and stopped rather than set up an empty database over it.
+
+1. Close Syncdeck and anything else that opens these files (scripts, DB browsers, tests).
+2. Copy the `.db`, `.db-wal` and `.db-shm` files somewhere safe.
+3. Start Syncdeck again. Once nothing else holds the files, it usually opens normally.
+
+If it still stops, the database is damaged. Keep the copies, then move the three files out of the
+folder to start with an empty database. Don't open the live database files with other tools
+while Syncdeck is running.
+
+## Logs
+
+Each run writes a log at `%APPDATA%\com.syncdeck.app\logs\<job>\<run>.log`, also shown in the
+run's detail page. With logging set to *Changed files* or *Verbose*, every uploaded file is listed;
+errors are always listed.

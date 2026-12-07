@@ -1,3 +1,4 @@
+import type { SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import type { FolderStat, ItemPage, ItemQuery, Job, JobDraft, Progress, RunFinished, RunKind, RunSummary } from "../lib/types";
 
 export type Unsubscribe = () => void;
@@ -28,6 +29,20 @@ export interface Backend {
   commandLine(job: JobDraft, kind: RunKind): Promise<string>;
   pickFolder(initial?: string): Promise<string | null>;
   validatePath(path: string): Promise<{ exists: boolean; isUnc: boolean; message?: string }>;
+
+  // SharePoint connections and location picker
+  spListProfiles(): Promise<SpProfile[]>;
+  spSaveProfile(p: SpProfileInput): Promise<SpProfile>;
+  spDeleteProfile(id: string): Promise<void>;
+  /** Delegated: opens the browser to sign in. App-only: checks the client secret. */
+  spSignIn(profileId: string): Promise<SpProfile>;
+  spCancelSignIn(): Promise<void>;
+  spSearchSites(profileId: string, query: string): Promise<SpNode[]>;
+  spSiteByUrl(profileId: string, url: string): Promise<SpNode>;
+  spListDrives(profileId: string, siteId: string): Promise<SpNode[]>;
+  spDriveRoot(profileId: string, driveId: string): Promise<SpNode>;
+  spListFolders(profileId: string, driveId: string, itemId: string): Promise<SpNode[]>;
+  spCreateFolder(profileId: string, driveId: string, parentId: string, name: string): Promise<SpNode>;
 
   onProgress(cb: (p: Progress) => void): Unsubscribe;
   onFinished(cb: (f: RunFinished) => void): Unsubscribe;

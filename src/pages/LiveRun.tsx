@@ -82,7 +82,7 @@ export default function LiveRun() {
       />
       <div className="p-7 space-y-5">
         {scanning ? (
-          <ScanProgress p={p} title="Building copy plan (list-only scan)…" changes={{ files: p.filesTotal, bytes: p.bytesTotal }} mirror={job?.mode === "mirror"} showClasses={false} />
+          <ScanProgress p={p} title="Building copy plan (list-only scan)…" changes={{ files: p.filesTotal, bytes: p.bytesTotal }} mirror={job?.mode === "mirror"} showClasses={false} sharepoint={!!job?.sharepoint} />
         ) : (
         <Card>
           <div className="flex items-end justify-between gap-6">

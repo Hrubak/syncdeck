@@ -36,6 +36,25 @@ export function quoteArg(s: string): string {
   return /[\s&]/.test(s) ? `"${s}"` : s;
 }
 
+/** Display-only mirror of `describe` in src-tauri/src/engine/sharepoint/mod.rs. */
+export function sharepointCommandLine(job: JobDraft, kind: RunKind): string {
+  const f = job.filters;
+  const a: string[] = ["sharepoint-upload", `"${cleanRoot(job.source) || "<source>"}"`, `"${job.destination.trim() || "<SharePoint folder>"}"`];
+  a.push(job.mode === "mirror" ? "/MIR" : "/E");
+  if (kind === "preview") a.push("/L");
+  a.push(...f.includeMasks.filter((m) => m.trim()));
+  const xa = (f.excludeHidden ? "H" : "") + (f.excludeSystem ? "S" : "");
+  if (xa) a.push(`/XA:${xa}`);
+  const xf = f.excludeFiles.filter((m) => m.trim());
+  if (xf.length) a.push("/XF", ...xf);
+  const xd = [...f.excludeDirs.filter((m) => m.trim()), ...(f.excludeSystemFolders ? SYSTEM_FOLDERS : [])];
+  if (xd.length) a.push("/XD", ...xd);
+  if (kind === "execute") a.push(`/PARALLEL:${Math.min(8, Math.max(1, job.options.threads))}`);
+  a.push(`/R:${Math.min(10, job.options.retries)}`);
+  return a.join(" ");
+}
+
 export function commandLine(job: JobDraft, kind: RunKind): string {
+  if (job.sharepoint) return sharepointCommandLine(job, kind);
   return "robocopy " + robocopyArgs(job, kind).map(quoteArg).join(" ");
 }

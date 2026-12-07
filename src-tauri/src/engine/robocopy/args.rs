@@ -96,7 +96,7 @@ pub fn exit_flags(code: i32) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::model::*;
 

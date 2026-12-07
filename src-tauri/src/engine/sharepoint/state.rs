@@ -57,7 +57,9 @@ pub struct SpState {
 
 impl SpState {
     pub fn open(path: &Path) -> R<Self> {
-        Self::init(Connection::open(path).map_err(e)?)
+        let state = Self::init(Connection::open(path).map_err(e)?)?;
+        crate::store::checkpoint(&state.conn.lock());
+        Ok(state)
     }
 
     pub fn open_in_memory() -> R<Self> {
@@ -65,6 +67,7 @@ impl SpState {
     }
 
     fn init(conn: Connection) -> R<Self> {
+        crate::store::refuse_blank_over_data(&conn)?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;

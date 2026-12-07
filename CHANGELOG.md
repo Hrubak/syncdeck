@@ -26,6 +26,16 @@ All notable changes to Syncdeck are recorded here. The format follows
   - Live progress, charts, history and logs work as for robocopy jobs.
 - `CHANGELOG.md`, a User guide section in the README, and longer topics in `docs/`.
 
+### Fixed
+- **Jobs, history and SharePoint connections could be lost on restart.** Syncdeck never wrote its
+  data into the main `.db` files: every row stayed in the `-wal` files, because the app is
+  usually stopped without closing them. If a restart then read the files out of step (here, the
+  dev restart while a second process had the databases open), Syncdeck took them for new
+  databases and created empty tables over the data. Now:
+  - At startup Syncdeck copies the `-wal` into the main file, so the `.db` files hold the data.
+  - If a database has data but no readable tables, Syncdeck stops with an error naming the file
+    instead of setting up an empty database, and leaves the files untouched for recovery.
+
 ### Changed
 - The sidebar footer shows the author under the version.
 - During parallel transfers, the live "current file" follows a file that is still moving instead

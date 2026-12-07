@@ -80,6 +80,19 @@ The first preview of a library reads the whole library with Graph delta (999 ite
 because Graph cannot list changes for just one folder in SharePoint. Later previews read only the
 changes since the last run.
 
+## "has data but no readable tables" at startup
+
+Syncdeck found `syncdeck.db` or `sharepoint.db` (in `%APPDATA%\com.syncdeck.app`) with data
+in it but could not read its tables, and stopped rather than set up an empty database over it.
+
+1. Close Syncdeck and anything else that opens these files (scripts, DB browsers, tests).
+2. Copy the `.db`, `.db-wal` and `.db-shm` files somewhere safe.
+3. Start Syncdeck again. Once nothing else holds the files, it usually opens normally.
+
+If it still stops, the database is damaged. Keep the copies, then move the three files out of the
+folder to start with an empty database. Don't open the live database files with other tools
+while Syncdeck is running.
+
 ## Logs
 
 Each run writes a log at `%APPDATA%\com.syncdeck.app\logs\<job>\<run>.log`, also shown in the

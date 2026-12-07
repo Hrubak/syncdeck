@@ -6,7 +6,7 @@
 use std::path::Path;
 
 use parking_lot::Mutex;
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{config::DbConfig, params, Connection, OptionalExtension};
 
 use crate::model::{ActionClass, ActionItem, Job, RunKind, RunSummary};
 
@@ -19,10 +19,51 @@ fn e<E: std::fmt::Display>(x: E) -> String {
     x.to_string()
 }
 
+/// Called before a database's tables are created. No tables but data pages, or no tables but a
+/// non-empty `-wal`, means the schema page could not be read (the main file and its `-wal` are
+/// out of step, as in the 2026-12-07 loss). Creating tables then writes an empty database over
+/// what is left, so fail instead and leave the files as they are for recovery. A new database
+/// has at most one page and an empty or missing `-wal`.
+pub(crate) fn refuse_blank_over_data(conn: &Connection) -> R<()> {
+    let tables: i64 = conn.query_row("SELECT count(*) FROM sqlite_schema WHERE type='table'", [], |r| r.get(0)).map_err(e)?;
+    if tables > 0 {
+        return Ok(());
+    }
+    // page_count reads page 1's header, so it says 1 when page 1 is the empty shell.
+    let pages: i64 = conn.query_row("PRAGMA page_count", [], |r| r.get(0)).map_err(e)?;
+    let path = conn.path().filter(|p| !p.is_empty()).map(str::to_string);
+    let wal = path.as_ref().and_then(|p| std::fs::metadata(format!("{p}-wal")).ok()).map_or(0, |m| m.len());
+    if pages > 1 || wal > 0 {
+        // Closing must not checkpoint this view into the main file either.
+        let _ = conn.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true);
+        return Err(format!(
+            "{} has data but no readable tables. Syncdeck stopped instead of setting up an empty \
+             database over it. Close any other program using it, keep a copy of the .db and .db-wal \
+             files, and start Syncdeck again.",
+            path.as_deref().unwrap_or("The database")
+        ));
+    }
+    Ok(())
+}
+
+/// Copies the write-ahead log into the main database file. Syncdeck is usually stopped without
+/// closing the database (dev restarts, crashes, shutdown), so without this the main file stays
+/// an empty shell and every row lives only in the `-wal` file. Passive: never waits on other
+/// connections; whatever they still need stays in the log.
+pub(crate) fn checkpoint(conn: &Connection) {
+    match conn.query_row("PRAGMA wal_checkpoint(PASSIVE)", [], |r| Ok((r.get::<_, i64>(1)?, r.get::<_, i64>(2)?))) {
+        Ok((log, done)) if done < log => log::info!("checkpoint: {done} of {log} WAL frames copied, rest in use"),
+        Ok(_) => {}
+        Err(err) => log::warn!("checkpoint failed: {err}"),
+    }
+}
+
 impl Store {
     pub fn open(path: &Path) -> R<Self> {
         let conn = Connection::open(path).map_err(e)?;
-        Self::init(conn)
+        let store = Self::init(conn)?;
+        checkpoint(&store.conn.lock());
+        Ok(store)
     }
 
     pub fn open_in_memory() -> R<Self> {
@@ -30,6 +71,7 @@ impl Store {
     }
 
     fn init(conn: Connection) -> R<Self> {
+        refuse_blank_over_data(&conn)?;
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;
@@ -194,5 +236,66 @@ impl Store {
             self.save_run(&r)?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::model::Job;
+
+    fn job(id: &str) -> Job {
+        let draft = crate::engine::robocopy::args::tests::job();
+        Job { draft, id: id.into(), created_at: "a".into(), updated_at: "a".into(), last_run: None, last_preview: None, next_run_at: None }
+    }
+
+    /// The 2026-12-07 loss: the main file was still the one-page shell written when WAL mode
+    /// was switched on, the `-wal` held every row but not the schema page. Opening that must
+    /// fail and leave the files alone, not create empty tables.
+    #[test]
+    fn refuses_to_set_up_tables_over_unreadable_data() {
+        let t = tempfile::tempdir().unwrap();
+        let live = t.path().join("live.db");
+        let broken = t.path().join("broken.db");
+        let c = Connection::open(&live).unwrap();
+        c.execute_batch("PRAGMA journal_mode=WAL").unwrap();
+        std::fs::copy(&live, &broken).unwrap(); // the empty one-page shell
+        c.execute_batch(
+            "CREATE TABLE jobs (id TEXT PRIMARY KEY, json TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL);
+             INSERT INTO jobs VALUES ('job_1', '{}', 'a', 'a');
+             PRAGMA wal_checkpoint(TRUNCATE);
+             UPDATE jobs SET updated_at = 'b';", // a new log generation without the schema page
+        )
+        .unwrap();
+        std::fs::copy(t.path().join("live.db-wal"), t.path().join("broken.db-wal")).unwrap();
+        let wal_before = std::fs::read(t.path().join("broken.db-wal")).unwrap();
+
+        let err = Store::open(&broken).err().expect("must refuse");
+        assert!(err.contains("no readable tables"), "{err}");
+        // Without the guard this opened fine and created empty tables over the data.
+        assert_eq!(std::fs::read(t.path().join("broken.db-wal")).unwrap(), wal_before, "log left as it was");
+        assert_eq!(std::fs::metadata(&broken).unwrap().len(), 4096, "main file left as it was");
+    }
+
+    #[test]
+    fn new_and_existing_databases_open() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("s.db");
+        Store::open(&p).unwrap().save_job(&job("job_1")).unwrap();
+        assert_eq!(Store::open(&p).unwrap().jobs().unwrap().len(), 1);
+    }
+
+    /// After a hard kill the rows are only in the `-wal`; the next start moves them into the
+    /// main file, so the main file alone (a copy, a backup tool) has the data.
+    #[test]
+    fn open_moves_logged_rows_into_the_main_file() {
+        let t = tempfile::tempdir().unwrap();
+        let p = t.path().join("s.db");
+        let killed = Store::open(&p).unwrap(); // stays open, like a killed process's leftovers
+        killed.save_job(&job("job_1")).unwrap();
+        let _restarted = Store::open(&p).unwrap();
+        let copy = t.path().join("copy.db");
+        std::fs::copy(&p, &copy).unwrap(); // main file only, no -wal
+        assert_eq!(Store::open(&copy).unwrap().jobs().unwrap().len(), 1);
     }
 }

@@ -1,0 +1,140 @@
+ÿþ
+	                   0	\\localhost\C$\SyncTest\src\
+	*EXTRA Dir        -1	C:\SyncTest\dst\ExtraDir\
+	  *EXTRA File 		    3072	C:\SyncTest\dst\ExtraDir\only_in_dst.txt
+	*EXTRA Dir        -1	C:\SyncTest\dst\ExtraDir\Nested\
+	  *EXTRA File 		    3072	C:\SyncTest\dst\ExtraDir\Nested\only_in_dst2.txt
+	*EXTRA Dir        -1	C:\SyncTest\dst\ExtraDirEmpty\
+	                   3	\\localhost\C$\SyncTest\src\Large\
+	    New File  		1572864000	\\localhost\C$\SyncTest\src\Large\big_b_1.5GB.bin
+	    Changed   		314572800	\\localhost\C$\SyncTest\src\Large\medium_300MB.bin
+	                   0	\\localhost\C$\SyncTest\src\LongPath\
+	                   0	\\localhost\C$\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\
+	                   0	\\localhost\C$\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\
+	                   0	\\localhost\C$\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\
+	                   0	\\localhost\C$\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\
+	                   1	\\localhost\C$\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\very_long_directory_name_segment_for_path_length_testing_5\
+	  New Dir          0	\\localhost\C$\SyncTest\src\LongPathNew\
+	  New Dir          0	\\localhost\C$\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\
+	  New Dir          0	\\localhost\C$\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\
+	  New Dir          0	\\localhost\C$\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\
+	  New Dir          0	\\localhost\C$\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\
+	  New Dir          1	\\localhost\C$\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\very_long_directory_name_segment_for_path_length_testing_5\
+	    New File  		    8192	\\localhost\C$\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\very_long_directory_name_segment_for_path_length_testing_5\long_file_new.txt
+	                   0	\\localhost\C$\SyncTest\src\Projects\
+	                   0	\\localhost\C$\SyncTest\src\Projects\2023\
+	                   0	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\
+	    Newer     		  940459	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0016.dwg
+	    Newer     		  239989	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0046.dwg
+	    Newer     		    8514	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0076.dwg
+	    Newer     		    1827	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0106.dwg
+	    Newer     		 1647601	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0136.dwg
+	    Newer     		  227059	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0166.dwg
+	    Newer     		  540517	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0196.dwg
+	    Newer     		  680880	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0226.dwg
+	    Newer     		   12100	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0256.dwg
+	    Newer     		  509063	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0286.dwg
+	    Newer     		  564085	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0316.dwg
+	    Newer     		  396438	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0346.dwg
+	    Newer     		 1059728	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0376.dwg
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\
+	  *EXTRA File 		   20480	C:\SyncTest\dst\Projects\2023\Delta Hall\Docs\extra_in_dst2.docx
+	    Newer     		  567155	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0018.docx
+	    Newer     		  793011	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0048.docx
+	    Older     		 1151432	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0078.docx
+	    Older     		  173936	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0108.docx
+	    Older     		   16461	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0138.docx
+	    Older     		 1602205	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0168.docx
+	    Older     		  432552	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0198.docx
+	    Older     		  813135	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0228.docx
+	    Older     		 1315614	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0258.docx
+	    Older     		 1546969	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0288.docx
+	    Older     		  137095	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0318.docx
+	    Older     		  217803	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0348.docx
+	    Older     		   13058	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0378.docx
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\
+	    Older     		 1333221	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0019.jpg
+	    Older     		 1334162	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0049.jpg
+	    Older     		  415555	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0079.jpg
+	    Older     		 1317493	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0109.jpg
+	    Changed   		 1296188	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0139.jpg
+	    Changed   		    8126	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0169.jpg
+	    Changed   		 1901160	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0199.jpg
+	    Changed   		  523246	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0229.jpg
+	    Changed   		 2000136	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0259.jpg
+	    Changed   		  843155	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0289.jpg
+	    Changed   		    2979	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0319.jpg
+	    Changed   		 1219153	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Images\file_0349.jpg
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\PDF\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Delta Hall\Revit\
+	                   0	\\localhost\C$\SyncTest\src\Projects\2023\Epsilon Park\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Epsilon Park\CAD\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Epsilon Park\Docs\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Epsilon Park\Images\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Epsilon Park\PDF\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2023\Epsilon Park\Revit\
+	                   1	\\localhost\C$\SyncTest\src\Projects\2024\
+	                   0	\\localhost\C$\SyncTest\src\Projects\2024\ACME Tower\
+	                  19	\\localhost\C$\SyncTest\src\Projects\2024\ACME Tower\CAD\
+	  *EXTRA File 		   20480	C:\SyncTest\dst\Projects\2024\ACME Tower\CAD\extra_in_dst.dwg
+	  *EXTRA File 		    2048	C:\SyncTest\dst\Projects\2024\ACME Tower\CAD\extra_in_dst.tmp
+	    New File  		 5242880	\\localhost\C$\SyncTest\src\Projects\2024\ACME Tower\CAD\locked_open.dwg
+	    New File  		   51200	\\localhost\C$\SyncTest\src\Projects\2024\ACME Tower\CAD\new_only_in_src.dat
+	                  14	\\localhost\C$\SyncTest\src\Projects\2024\ACME Tower\Docs\
+	                  14	\\localhost\C$\SyncTest\src\Projects\2024\ACME Tower\Images\
+	                  16	\\localhost\C$\SyncTest\src\Projects\2024\ACME Tower\PDF\
+	                  16	\\localhost\C$\SyncTest\src\Projects\2024\ACME Tower\Revit\
+	    New File  		   71680	\\localhost\C$\SyncTest\src\Projects\2024\ACME Tower\Revit\new_only_in_src2.dat
+	                   0	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\
+	                   2	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\.git\
+	  *EXTRA File 		    1024	C:\SyncTest\dst\Projects\2024\Beta Plaza\.git\extra_git_file
+	                   0	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\.git\objects\
+	                   1	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\.git\objects\ab\
+	                  14	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\CAD\
+	                  14	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\Docs\
+	                  14	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\Images\
+	                  14	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\PDF\
+	                  14	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\Revit\
+	                   2	\\localhost\C$\SyncTest\src\Projects\2024\Beta Plaza\~snapshot\
+	                   0	\\localhost\C$\SyncTest\src\Projects\2024\Gamma Bridge\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2024\Gamma Bridge\CAD\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2024\Gamma Bridge\Docs\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2024\Gamma Bridge\Images\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2024\Gamma Bridge\PDF\
+	  *EXTRA File 		    5120	C:\SyncTest\dst\Projects\2024\Gamma Bridge\PDF\extra cesky soubor.pdf
+	                  13	\\localhost\C$\SyncTest\src\Projects\2024\Gamma Bridge\Revit\
+	                   0	\\localhost\C$\SyncTest\src\Projects\2025\
+	  New Dir          0	\\localhost\C$\SyncTest\src\Projects\2025\New Project\
+	  New Dir          1	\\localhost\C$\SyncTest\src\Projects\2025\New Project\CAD\
+	    New File  		   30720	\\localhost\C$\SyncTest\src\Projects\2025\New Project\CAD\b.dwg
+	  New Dir          1	\\localhost\C$\SyncTest\src\Projects\2025\New Project\Revit\
+	    New File  		   30720	\\localhost\C$\SyncTest\src\Projects\2025\New Project\Revit\a.rvt
+	                   0	\\localhost\C$\SyncTest\src\Projects\2025\Zeta Works\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2025\Zeta Works\CAD\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2025\Zeta Works\Docs\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2025\Zeta Works\Images\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2025\Zeta Works\PDF\
+	                  13	\\localhost\C$\SyncTest\src\Projects\2025\Zeta Works\Revit\
+	                   4	\\localhost\C$\SyncTest\src\Unicode\
+	                   1	\\localhost\C$\SyncTest\src\Unicode\Slozka cesk \
+	                   1	\\localhost\C$\SyncTest\src\Unicode\???????\
+	  New Dir          4	\\localhost\C$\SyncTest\src\Unicode_new\
+	    New File  		    4096	\\localhost\C$\SyncTest\src\Unicode_new\Pr¡lis zlutoucky kun.txt
+	    New File  		    4096	\\localhost\C$\SyncTest\src\Unicode_new\rocket ?? launch.txt
+	    New File  		    4096	\\localhost\C$\SyncTest\src\Unicode_new\Smith & Sons report (final) v2.txt
+	    New File  		    4096	\\localhost\C$\SyncTest\src\Unicode_new\?????.txt
+	  New Dir          1	\\localhost\C$\SyncTest\src\Unicode_new\Slozka cesk \
+	    New File  		    4096	\\localhost\C$\SyncTest\src\Unicode_new\Slozka cesk \Uprava  c.docx
+	  New Dir          1	\\localhost\C$\SyncTest\src\Unicode_new\???????\
+	    New File  		    4096	\\localhost\C$\SyncTest\src\Unicode_new\???????\????.txt
+
+------------------------------------------------------------------------------
+
+                Total     Copied    Skipped  Mismatch    FAILED    Extras
+    Dirs :         67         12         55         0         0         3
+   Files :        434         52        382         0         0         7
+   Bytes : 3762159009 1920700028 1841458981         0         0     55296
+   Times :    0:00:00    0:00:00                        0:00:00   0:00:00
+   Ended : Monday, December 7, 2026 12:40:08 PM
+

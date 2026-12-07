@@ -1,0 +1,223 @@
+// Shared domain types. Mirrors src-tauri/src/model.rs (serde camelCase).
+
+export type SyncMode = "copy" | "mirror";
+export type RunKind = "preview" | "execute";
+export type RunStatus = "running" | "success" | "warning" | "failed" | "cancelled";
+export type LogLevel = "summary" | "files" | "verbose";
+
+/** Classification of a single action, as reported by the engine. */
+export type ActionClass =
+  | "new"
+  | "newer"
+  | "changed"
+  | "older"
+  | "extra"
+  | "failed"
+  | "newDir"
+  | "extraDir";
+
+export const FILE_CLASSES: ActionClass[] = ["new", "newer", "changed", "older", "extra", "failed"];
+
+export interface Filters {
+  /** Include masks, e.g. ["*.*"] or ["*.rvt", "*.dwg"]. Empty = all files. */
+  includeMasks: string[];
+  /** File masks to exclude (robocopy /XF), e.g. ["*.dwl2", "*.tmp"]. */
+  excludeFiles: string[];
+  /** Directory names or paths to exclude (/XD). */
+  excludeDirs: string[];
+  excludeHidden: boolean;
+  excludeSystem: boolean;
+  /** Excludes $RECYCLE.BIN, System Volume Information, etc. */
+  excludeSystemFolders: boolean;
+}
+
+export interface Options {
+  copyAttributes: boolean;
+  copySecurity: boolean;
+  /** Backup mode (/ZB): restartable, falls back to backup privilege for locked/ACL-denied files. Usually needs elevation. */
+  backupMode: boolean;
+  retries: number;
+  waitSeconds: number;
+  threads: number;
+  logLevel: LogLevel;
+}
+
+export type ScheduleKind = "none" | "interval" | "daily";
+
+export interface Schedule {
+  kind: ScheduleKind;
+  intervalMinutes: number;
+  /** "HH:MM" local time */
+  dailyTime: string;
+  /** Days of week for daily schedules, 0 = Sunday. Empty = every day. */
+  days: number[];
+  enabled: boolean;
+}
+
+export interface JobDraft {
+  id?: string;
+  name: string;
+  source: string;
+  destination: string;
+  mode: SyncMode;
+  filters: Filters;
+  options: Options;
+  schedule: Schedule;
+}
+
+export interface Job extends JobDraft {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  lastRun?: RunSummary | null;
+  lastPreview?: RunSummary | null;
+  nextRunAt?: string | null;
+}
+
+export interface ClassStat {
+  files: number;
+  bytes: number;
+}
+
+export type ClassStats = Record<ActionClass, ClassStat>;
+
+export interface Totals {
+  total: number;
+  copied: number;
+  skipped: number;
+  mismatch: number;
+  failed: number;
+  extras: number;
+}
+
+export interface SpeedSample {
+  /** seconds since run start */
+  t: number;
+  /** bytes/second */
+  bps: number;
+  /** cumulative bytes done */
+  bytes: number;
+}
+
+export interface RunSummary {
+  id: string;
+  jobId: string;
+  jobName: string;
+  kind: RunKind;
+  mode: SyncMode;
+  status: RunStatus;
+  startedAt: string;
+  endedAt?: string | null;
+  durationSec: number;
+  exitCode?: number | null;
+  /** Decoded robocopy exit-code bits, e.g. ["files-copied", "extras", "failures"] */
+  exitFlags: string[];
+  byClass: ClassStats;
+  dirs: Totals;
+  files: Totals;
+  bytes: Totals;
+  bytesPlanned: number;
+  bytesDone: number;
+  filesPlanned: number;
+  filesDone: number;
+  avgBps: number;
+  peakBps: number;
+  speedSamples: SpeedSample[];
+  /** "all": every action is queryable. "partial": only failed/extra items were kept. */
+  itemsStored: "all" | "partial";
+  commandLine: string;
+  error?: string | null;
+  logPath?: string | null;
+}
+
+export interface ActionItem {
+  cls: ActionClass;
+  path: string;
+  size: number;
+  /** Windows error code for failed items */
+  error?: number | null;
+  message?: string | null;
+}
+
+export interface ItemQuery {
+  classes: ActionClass[];
+  search: string;
+  offset: number;
+  limit: number;
+}
+
+export interface ItemPage {
+  total: number;
+  items: ActionItem[];
+  partial: boolean;
+}
+
+export interface Progress {
+  runId: string;
+  jobId: string;
+  kind: RunKind;
+  phase: "starting" | "scanning" | "copying" | "finishing";
+  bytesDone: number;
+  bytesTotal: number;
+  filesDone: number;
+  filesTotal: number;
+  currentFile: string;
+  currentFileSize: number;
+  currentFilePct: number;
+  bps: number;
+  etaSec: number | null;
+  elapsedSec: number;
+  counts: Record<ActionClass, number>;
+  failed: number;
+  samples: SpeedSample[];
+}
+
+export interface RunFinished {
+  runId: string;
+  jobId: string;
+  summary: RunSummary;
+}
+
+export const emptyClassStats = (): ClassStats => ({
+  new: { files: 0, bytes: 0 },
+  newer: { files: 0, bytes: 0 },
+  changed: { files: 0, bytes: 0 },
+  older: { files: 0, bytes: 0 },
+  extra: { files: 0, bytes: 0 },
+  failed: { files: 0, bytes: 0 },
+  newDir: { files: 0, bytes: 0 },
+  extraDir: { files: 0, bytes: 0 },
+});
+
+export const emptyTotals = (): Totals => ({ total: 0, copied: 0, skipped: 0, mismatch: 0, failed: 0, extras: 0 });
+
+export const defaultDraft = (): JobDraft => ({
+  name: "",
+  source: "",
+  destination: "",
+  mode: "copy",
+  filters: {
+    includeMasks: [],
+    excludeFiles: ["*.dwl", "*.dwl2", "~$*", "*.tmp"],
+    excludeDirs: [],
+    excludeHidden: true,
+    excludeSystem: true,
+    excludeSystemFolders: true,
+  },
+  options: {
+    copyAttributes: true,
+    copySecurity: false,
+    backupMode: false,
+    retries: 2,
+    waitSeconds: 5,
+    threads: 16,
+    logLevel: "files",
+  },
+  schedule: { kind: "none", intervalMinutes: 60, dailyTime: "22:00", days: [], enabled: false },
+});
+
+export interface FolderStat {
+  folder: string;
+  bytes: number;
+  files: number;
+}

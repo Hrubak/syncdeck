@@ -1,0 +1,370 @@
+//! Domain types shared with the UI (serde camelCase mirrors src/lib/types.ts).
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+pub enum SyncMode {
+    Copy,
+    Mirror,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RunKind {
+    Preview,
+    Execute,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum RunStatus {
+    Running,
+    Success,
+    Warning,
+    Failed,
+    Cancelled,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum LogLevel {
+    Summary,
+    Files,
+    Verbose,
+}
+
+/// Classification of one action. Discriminants are stable (stored in SQLite).
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum ActionClass {
+    New = 0,
+    Newer = 1,
+    Changed = 2,
+    Older = 3,
+    Extra = 4,
+    Failed = 5,
+    NewDir = 6,
+    ExtraDir = 7,
+}
+
+impl ActionClass {
+    pub const ALL: [ActionClass; 8] = [
+        ActionClass::New,
+        ActionClass::Newer,
+        ActionClass::Changed,
+        ActionClass::Older,
+        ActionClass::Extra,
+        ActionClass::Failed,
+        ActionClass::NewDir,
+        ActionClass::ExtraDir,
+    ];
+    pub fn from_u8(v: u8) -> Option<Self> {
+        Self::ALL.get(v as usize).copied()
+    }
+    /// Files that will be (or were) transferred.
+    pub fn is_copy(self) -> bool {
+        matches!(self, ActionClass::New | ActionClass::Newer | ActionClass::Changed | ActionClass::Older)
+    }
+    pub fn is_dir(self) -> bool {
+        matches!(self, ActionClass::NewDir | ActionClass::ExtraDir)
+    }
+    /// Classes that are always persisted, even for huge runs.
+    pub fn always_persist(self) -> bool {
+        matches!(self, ActionClass::Extra | ActionClass::Failed | ActionClass::ExtraDir)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Filters {
+    pub include_masks: Vec<String>,
+    pub exclude_files: Vec<String>,
+    pub exclude_dirs: Vec<String>,
+    pub exclude_hidden: bool,
+    pub exclude_system: bool,
+    pub exclude_system_folders: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Options {
+    pub copy_attributes: bool,
+    pub copy_security: bool,
+    pub backup_mode: bool,
+    pub retries: u32,
+    pub wait_seconds: u32,
+    pub threads: u32,
+    pub log_level: LogLevel,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ScheduleKind {
+    None,
+    Interval,
+    Daily,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Schedule {
+    pub kind: ScheduleKind,
+    pub interval_minutes: u32,
+    pub daily_time: String,
+    #[serde(default)]
+    pub days: Vec<u32>,
+    pub enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct JobDraft {
+    /// Only read from the UI; the persisted id lives on `Job`.
+    #[serde(default, skip_serializing)]
+    pub id: Option<String>,
+    pub name: String,
+    pub source: String,
+    pub destination: String,
+    pub mode: SyncMode,
+    pub filters: Filters,
+    pub options: Options,
+    pub schedule: Schedule,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Job {
+    #[serde(flatten)]
+    pub draft: JobDraft,
+    pub id: String,
+    pub created_at: String,
+    pub updated_at: String,
+    #[serde(default)]
+    pub last_run: Option<RunSummary>,
+    #[serde(default)]
+    pub last_preview: Option<RunSummary>,
+    #[serde(default)]
+    pub next_run_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClassStat {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct ClassStats {
+    pub new: ClassStat,
+    pub newer: ClassStat,
+    pub changed: ClassStat,
+    pub older: ClassStat,
+    pub extra: ClassStat,
+    pub failed: ClassStat,
+    pub new_dir: ClassStat,
+    pub extra_dir: ClassStat,
+}
+
+impl ClassStats {
+    pub fn get_mut(&mut self, c: ActionClass) -> &mut ClassStat {
+        match c {
+            ActionClass::New => &mut self.new,
+            ActionClass::Newer => &mut self.newer,
+            ActionClass::Changed => &mut self.changed,
+            ActionClass::Older => &mut self.older,
+            ActionClass::Extra => &mut self.extra,
+            ActionClass::Failed => &mut self.failed,
+            ActionClass::NewDir => &mut self.new_dir,
+            ActionClass::ExtraDir => &mut self.extra_dir,
+        }
+    }
+    pub fn get(&self, c: ActionClass) -> ClassStat {
+        match c {
+            ActionClass::New => self.new,
+            ActionClass::Newer => self.newer,
+            ActionClass::Changed => self.changed,
+            ActionClass::Older => self.older,
+            ActionClass::Extra => self.extra,
+            ActionClass::Failed => self.failed,
+            ActionClass::NewDir => self.new_dir,
+            ActionClass::ExtraDir => self.extra_dir,
+        }
+    }
+    pub fn add(&mut self, c: ActionClass, bytes: u64) {
+        let s = self.get_mut(c);
+        s.files += 1;
+        s.bytes += bytes;
+    }
+    pub fn copy_totals(&self) -> ClassStat {
+        let mut t = ClassStat::default();
+        for c in [ActionClass::New, ActionClass::Newer, ActionClass::Changed, ActionClass::Older] {
+            let s = self.get(c);
+            t.files += s.files;
+            t.bytes += s.bytes;
+        }
+        t
+    }
+}
+
+/// One row of robocopy's summary table.
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct Totals {
+    pub total: u64,
+    pub copied: u64,
+    pub skipped: u64,
+    pub mismatch: u64,
+    pub failed: u64,
+    pub extras: u64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeedSample {
+    pub t: f64,
+    pub bps: f64,
+    pub bytes: f64,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum ItemsStored {
+    All,
+    Partial,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunSummary {
+    pub id: String,
+    pub job_id: String,
+    pub job_name: String,
+    pub kind: RunKind,
+    pub mode: SyncMode,
+    pub status: RunStatus,
+    pub started_at: String,
+    pub ended_at: Option<String>,
+    pub duration_sec: f64,
+    pub exit_code: Option<i32>,
+    pub exit_flags: Vec<String>,
+    pub by_class: ClassStats,
+    pub dirs: Totals,
+    pub files: Totals,
+    pub bytes: Totals,
+    pub bytes_planned: u64,
+    pub bytes_done: u64,
+    pub files_planned: u64,
+    pub files_done: u64,
+    pub avg_bps: f64,
+    pub peak_bps: f64,
+    pub speed_samples: Vec<SpeedSample>,
+    pub items_stored: ItemsStored,
+    pub command_line: String,
+    pub error: Option<String>,
+    pub log_path: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct ActionItem {
+    pub cls: ActionClass,
+    pub path: String,
+    pub size: u64,
+    pub error: Option<u32>,
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemQuery {
+    pub classes: Vec<ActionClass>,
+    pub search: String,
+    pub offset: usize,
+    pub limit: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ItemPage {
+    pub total: usize,
+    pub items: Vec<ActionItem>,
+    pub partial: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderStat {
+    pub folder: String,
+    pub bytes: u64,
+    pub files: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ClassCounts {
+    pub new: u64,
+    pub newer: u64,
+    pub changed: u64,
+    pub older: u64,
+    pub extra: u64,
+    pub failed: u64,
+    pub new_dir: u64,
+    pub extra_dir: u64,
+}
+
+impl ClassCounts {
+    pub fn inc(&mut self, c: ActionClass) {
+        match c {
+            ActionClass::New => self.new += 1,
+            ActionClass::Newer => self.newer += 1,
+            ActionClass::Changed => self.changed += 1,
+            ActionClass::Older => self.older += 1,
+            ActionClass::Extra => self.extra += 1,
+            ActionClass::Failed => self.failed += 1,
+            ActionClass::NewDir => self.new_dir += 1,
+            ActionClass::ExtraDir => self.extra_dir += 1,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Progress {
+    pub run_id: String,
+    pub job_id: String,
+    pub kind: RunKind,
+    pub phase: String,
+    pub bytes_done: u64,
+    pub bytes_total: u64,
+    pub files_done: u64,
+    pub files_total: u64,
+    pub current_file: String,
+    pub current_file_size: u64,
+    pub current_file_pct: f64,
+    pub bps: f64,
+    pub eta_sec: Option<f64>,
+    pub elapsed_sec: f64,
+    pub counts: ClassCounts,
+    pub failed: u64,
+    pub samples: Vec<SpeedSample>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RunFinished {
+    pub run_id: String,
+    pub job_id: String,
+    pub summary: RunSummary,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathInfo {
+    pub exists: bool,
+    pub is_unc: bool,
+    pub message: Option<String>,
+}

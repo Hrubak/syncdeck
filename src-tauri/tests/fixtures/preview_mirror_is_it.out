@@ -1,0 +1,522 @@
+ÿþ
+	                   0	C:\SyncTest\src\
+	*EXTRA Dir        -1	C:\SyncTest\dst\ExtraDir\
+	  *EXTRA File 		    3072	C:\SyncTest\dst\ExtraDir\only_in_dst.txt
+	*EXTRA Dir        -1	C:\SyncTest\dst\ExtraDir\Nested\
+	  *EXTRA File 		    3072	C:\SyncTest\dst\ExtraDir\Nested\only_in_dst2.txt
+	*EXTRA Dir        -1	C:\SyncTest\dst\ExtraDirEmpty\
+	                   3	C:\SyncTest\src\Large\
+	    Same      		1572864000	C:\SyncTest\src\Large\big_a_1.5GB.bin
+	    New File  		1572864000	C:\SyncTest\src\Large\big_b_1.5GB.bin
+	    Changed   		314572800	C:\SyncTest\src\Large\medium_300MB.bin
+	                   0	C:\SyncTest\src\LongPath\
+	                   0	C:\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\
+	                   0	C:\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\
+	                   0	C:\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\
+	                   0	C:\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\
+	                   1	C:\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\very_long_directory_name_segment_for_path_length_testing_5\
+	    Same      		    8192	C:\SyncTest\src\LongPath\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\very_long_directory_name_segment_for_path_length_testing_5\long_file_in_both.txt
+	  New Dir          0	C:\SyncTest\src\LongPathNew\
+	  New Dir          0	C:\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\
+	  New Dir          0	C:\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\
+	  New Dir          0	C:\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\
+	  New Dir          0	C:\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\
+	  New Dir          1	C:\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\very_long_directory_name_segment_for_path_length_testing_5\
+	    New File  		    8192	C:\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\very_long_directory_name_segment_for_path_length_testing_5\long_file_new.txt
+	                   0	C:\SyncTest\src\Projects\
+	                   0	C:\SyncTest\src\Projects\2023\
+	                   0	C:\SyncTest\src\Projects\2023\Delta Hall\
+	                  13	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\
+	    Newer     		  940459	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0016.dwg
+	    Newer     		  239989	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0046.dwg
+	    Newer     		    8514	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0076.dwg
+	    Newer     		    1827	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0106.dwg
+	    Newer     		 1647601	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0136.dwg
+	    Newer     		  227059	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0166.dwg
+	    Newer     		  540517	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0196.dwg
+	    Newer     		  680880	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0226.dwg
+	    Newer     		   12100	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0256.dwg
+	    Newer     		  509063	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0286.dwg
+	    Newer     		  564085	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0316.dwg
+	    Newer     		  396438	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0346.dwg
+	    Newer     		 1059728	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0376.dwg
+	                  13	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\
+	  *EXTRA File 		   20480	C:\SyncTest\dst\Projects\2023\Delta Hall\Docs\extra_in_dst2.docx
+	    Newer     		  567155	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0018.docx
+	    Newer     		  793011	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0048.docx
+	    Older     		 1151432	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0078.docx
+	    Older     		  173936	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0108.docx
+	    Older     		   16461	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0138.docx
+	    Older     		 1602205	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0168.docx
+	    Older     		  432552	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0198.docx
+	    Older     		  813135	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0228.docx
+	    Older     		 1315614	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0258.docx
+	    Older     		 1546969	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0288.docx
+	    Older     		  137095	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0318.docx
+	    Older     		  217803	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0348.docx
+	    Older     		   13058	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0378.docx
+	                  13	C:\SyncTest\src\Projects\2023\Delta Hall\Images\
+	    Older     		 1333221	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0019.jpg
+	    Older     		 1334162	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0049.jpg
+	    Older     		  415555	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0079.jpg
+	    Older     		 1317493	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0109.jpg
+	    Changed   		 1296188	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0139.jpg
+	    Changed   		    8126	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0169.jpg
+	    Changed   		 1901160	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0199.jpg
+	    Changed   		  523246	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0229.jpg
+	    Changed   		 2000136	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0259.jpg
+	    Changed   		  843155	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0289.jpg
+	    Changed   		    2979	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0319.jpg
+	    Changed   		 1219153	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0349.jpg
+	    Tweaked   		 1224430	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0379.jpg
+	                  13	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\
+	    Tweaked   		 1493309	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0017.pdf
+	    Tweaked   		   18419	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0047.pdf
+	    Same      		 1566190	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0077.pdf
+	    Same      		  579175	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0107.pdf
+	    Same      		 2062162	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0137.pdf
+	    Same      		  418102	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0167.pdf
+	    Same      		  453326	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0197.pdf
+	    Same      		  878529	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0227.pdf
+	    Same      		 1226605	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0257.pdf
+	    Same      		   11869	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0287.pdf
+	    Same      		    2828	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0317.pdf
+	    Same      		    9913	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0347.pdf
+	    Same      		   13339	C:\SyncTest\src\Projects\2023\Delta Hall\PDF\file_0377.pdf
+	                  13	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\
+	    Same      		   10934	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0015.rvt
+	    Same      		  178600	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0045.rvt
+	    Same      		 1646130	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0075.rvt
+	    Same      		  104917	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0105.rvt
+	    Same      		    4896	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0135.rvt
+	    Same      		 1368449	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0165.rvt
+	    Same      		 1124731	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0195.rvt
+	    Same      		 1218191	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0225.rvt
+	    Same      		 1261901	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0255.rvt
+	    Same      		 1526635	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0285.rvt
+	    Same      		  376354	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0315.rvt
+	    Same      		  104651	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0345.rvt
+	    Same      		 1034736	C:\SyncTest\src\Projects\2023\Delta Hall\Revit\file_0375.rvt
+	                   0	C:\SyncTest\src\Projects\2023\Epsilon Park\
+	                  13	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\
+	    Same      		  369421	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0021.dwg
+	    Same      		  451902	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0051.dwg
+	    Same      		  524581	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0081.dwg
+	    Same      		   13927	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0111.dwg
+	    Same      		 1208958	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0141.dwg
+	    Same      		    3475	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0171.dwg
+	    Same      		  456123	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0201.dwg
+	    Same      		   16148	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0231.dwg
+	    Same      		    3233	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0261.dwg
+	    Same      		 1720962	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0291.dwg
+	    Same      		  985949	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0321.dwg
+	    Same      		    6461	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0351.dwg
+	    Same      		   19848	C:\SyncTest\src\Projects\2023\Epsilon Park\CAD\file_0381.dwg
+	                  13	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\
+	    Same      		  926960	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0023.docx
+	    Same      		 1572101	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0053.docx
+	    Same      		   19417	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0083.docx
+	    Same      		 2005422	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0113.docx
+	    Same      		 1192245	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0143.docx
+	    Same      		   14181	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0173.docx
+	    Same      		  120059	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0203.docx
+	    Same      		 1481227	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0233.docx
+	    Same      		  595501	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0263.docx
+	    Same      		  989627	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0293.docx
+	    Same      		   10575	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0323.docx
+	    Same      		 1441440	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0353.docx
+	    Same      		 1594757	C:\SyncTest\src\Projects\2023\Epsilon Park\Docs\file_0383.docx
+	                  13	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\
+	    Same      		   64155	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0024.jpg
+	    Same      		 1781007	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0054.jpg
+	    Same      		  193833	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0084.jpg
+	    Same      		   11895	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0114.jpg
+	    Same      		   69777	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0144.jpg
+	    Same      		 1818765	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0174.jpg
+	    Same      		   17155	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0204.jpg
+	    Same      		    6489	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0234.jpg
+	    Same      		   27269	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0264.jpg
+	    Same      		 1413175	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0294.jpg
+	    Same      		  346910	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0324.jpg
+	    Same      		  386372	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0354.jpg
+	    Same      		 1583762	C:\SyncTest\src\Projects\2023\Epsilon Park\Images\file_0384.jpg
+	                  13	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\
+	    Same      		 1352333	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0022.pdf
+	    Same      		 1669998	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0052.pdf
+	    Same      		 1692038	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0082.pdf
+	    Same      		  118501	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0112.pdf
+	    Same      		 1014186	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0142.pdf
+	    Same      		   15225	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0172.pdf
+	    Same      		 1371055	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0202.pdf
+	    Same      		 1980278	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0232.pdf
+	    Same      		  655136	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0262.pdf
+	    Same      		  944639	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0292.pdf
+	    Same      		  667372	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0322.pdf
+	    Same      		 1032724	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0352.pdf
+	    Same      		 1434946	C:\SyncTest\src\Projects\2023\Epsilon Park\PDF\file_0382.pdf
+	                  13	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\
+	    Same      		  775992	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0020.rvt
+	    Same      		 1353620	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0050.rvt
+	    Same      		 1848606	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0080.rvt
+	    Same      		  770448	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0110.rvt
+	    Same      		 2061201	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0140.rvt
+	    Same      		    9259	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0170.rvt
+	    Same      		  836961	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0200.rvt
+	    Same      		  254882	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0230.rvt
+	    Same      		  938714	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0260.rvt
+	    Same      		  247220	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0290.rvt
+	    Same      		  551500	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0320.rvt
+	    Same      		   11156	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0350.rvt
+	    Same      		  162302	C:\SyncTest\src\Projects\2023\Epsilon Park\Revit\file_0380.rvt
+	                   1	C:\SyncTest\src\Projects\2024\
+	    Same      		    1024	C:\SyncTest\src\Projects\2024\hidden_dir_file.txt
+	                   0	C:\SyncTest\src\Projects\2024\ACME Tower\
+	                  19	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\
+	  *EXTRA File 		   20480	C:\SyncTest\dst\Projects\2024\ACME Tower\CAD\extra_in_dst.dwg
+	  *EXTRA File 		    2048	C:\SyncTest\dst\Projects\2024\ACME Tower\CAD\extra_in_dst.tmp
+	    Same      		    1024	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\drawing1.dwl
+	    Same      		    1024	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\drawing1.dwl2
+	    Same      		 1072960	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0001.dwg
+	    Same      		 1492474	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0031.dwg
+	    Same      		 1596131	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0061.dwg
+	    Same      		  761010	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0091.dwg
+	    Same      		    4518	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0121.dwg
+	    Same      		   67604	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0151.dwg
+	    Same      		 1300527	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0181.dwg
+	    Same      		  375330	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0211.dwg
+	    Same      		    2933	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0241.dwg
+	    Same      		 1156669	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0271.dwg
+	    Same      		   12348	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0301.dwg
+	    Same      		  887883	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0331.dwg
+	    Same      		 1861063	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0361.dwg
+	    Same      		   11362	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\file_0391.dwg
+	    New File  		 5242880	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\locked_open.dwg
+	    New File  		   51200	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\new_only_in_src.dat
+	    Same      		    2048	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\scratch.tmp
+	                  14	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\
+	    Same      		  546737	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0003.docx
+	    Same      		 1369320	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0033.docx
+	    Same      		    2614	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0063.docx
+	    Same      		 1712833	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0093.docx
+	    Same      		   12819	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0123.docx
+	    Same      		 2085922	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0153.docx
+	    Same      		   14682	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0183.docx
+	    Same      		  437666	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0213.docx
+	    Same      		  102213	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0243.docx
+	    Same      		   13536	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0273.docx
+	    Same      		  864272	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0303.docx
+	    Same      		  713724	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0333.docx
+	    Same      		 1371302	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0363.docx
+	    Same      		 1710274	C:\SyncTest\src\Projects\2024\ACME Tower\Docs\file_0393.docx
+	                  14	C:\SyncTest\src\Projects\2024\ACME Tower\Images\
+	    Same      		  483942	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0004.jpg
+	    Same      		    6875	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0034.jpg
+	    Same      		  919803	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0064.jpg
+	    Same      		  349104	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0094.jpg
+	    Same      		 1022245	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0124.jpg
+	    Same      		  341282	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0154.jpg
+	    Same      		 1787115	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0184.jpg
+	    Same      		   15766	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0214.jpg
+	    Same      		 1709753	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0244.jpg
+	    Same      		   19017	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0274.jpg
+	    Same      		 1998426	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0304.jpg
+	    Same      		 1533824	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0334.jpg
+	    Same      		 1251149	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0364.jpg
+	    Same      		   12028	C:\SyncTest\src\Projects\2024\ACME Tower\Images\file_0394.jpg
+	                  16	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\
+	    Same      		   16099	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0002.pdf
+	    Same      		  786701	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0032.pdf
+	    Same      		 1401349	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0062.pdf
+	    Same      		  199430	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0092.pdf
+	    Same      		  242862	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0122.pdf
+	    Same      		   35669	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0152.pdf
+	    Same      		   15737	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0182.pdf
+	    Same      		  595320	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0212.pdf
+	    Same      		 1656595	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0242.pdf
+	    Same      		  493114	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0272.pdf
+	    Same      		  803407	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0302.pdf
+	    Same      		  351137	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0332.pdf
+	    Same      		  763036	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0362.pdf
+	    Same      		  292885	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\file_0392.pdf
+	    Same      		    2048	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\hidden_note.txt
+	    Same      		    2048	C:\SyncTest\src\Projects\2024\ACME Tower\PDF\system_file.sys
+	                  16	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\
+	    Same      		   16891	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0000.rvt
+	    Same      		  764502	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0030.rvt
+	    Same      		 1284629	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0060.rvt
+	    Same      		   16523	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0090.rvt
+	    Same      		    7890	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0120.rvt
+	    Same      		 1001162	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0150.rvt
+	    Same      		  292705	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0180.rvt
+	    Same      		   68350	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0210.rvt
+	    Same      		  386970	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0240.rvt
+	    Same      		 1712480	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0270.rvt
+	    Same      		 1961524	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0300.rvt
+	    Same      		 1590331	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0330.rvt
+	    Same      		   18312	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0360.rvt
+	    Same      		 2032025	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\file_0390.rvt
+	    Same      		    3072	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\model.rvt.tmp
+	    New File  		   71680	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\new_only_in_src2.dat
+	                   0	C:\SyncTest\src\Projects\2024\Beta Plaza\
+	                   2	C:\SyncTest\src\Projects\2024\Beta Plaza\.git\
+	  *EXTRA File 		    1024	C:\SyncTest\dst\Projects\2024\Beta Plaza\.git\extra_git_file
+	    Same      		    1024	C:\SyncTest\src\Projects\2024\Beta Plaza\.git\config
+	    Same      		    1024	C:\SyncTest\src\Projects\2024\Beta Plaza\.git\HEAD
+	                   0	C:\SyncTest\src\Projects\2024\Beta Plaza\.git\objects\
+	                   1	C:\SyncTest\src\Projects\2024\Beta Plaza\.git\objects\ab\
+	    Same      		    2048	C:\SyncTest\src\Projects\2024\Beta Plaza\.git\objects\ab\cdef0123
+	                  14	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\
+	    Same      		   19190	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0006.dwg
+	    Same      		 1201050	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0036.dwg
+	    Same      		   10191	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0066.dwg
+	    Same      		    6708	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0096.dwg
+	    Same      		  685801	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0126.dwg
+	    Same      		  196850	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0156.dwg
+	    Same      		 1499038	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0186.dwg
+	    Same      		  909430	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0216.dwg
+	    Same      		  642187	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0246.dwg
+	    Same      		 1668666	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0276.dwg
+	    Same      		 1965661	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0306.dwg
+	    Same      		   14653	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0336.dwg
+	    Same      		   10716	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0366.dwg
+	    Same      		 1667819	C:\SyncTest\src\Projects\2024\Beta Plaza\CAD\file_0396.dwg
+	                  14	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\
+	    Same      		  218503	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0008.docx
+	    Same      		   44730	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0038.docx
+	    Same      		 1498878	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0068.docx
+	    Same      		   10164	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0098.docx
+	    Same      		 1054486	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0128.docx
+	    Same      		    2450	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0158.docx
+	    Same      		    5959	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0188.docx
+	    Same      		    2330	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0218.docx
+	    Same      		  499728	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0248.docx
+	    Same      		  290534	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0278.docx
+	    Same      		  390458	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0308.docx
+	    Same      		   15691	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0338.docx
+	    Same      		    4559	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0368.docx
+	    Same      		 1256695	C:\SyncTest\src\Projects\2024\Beta Plaza\Docs\file_0398.docx
+	                  14	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\
+	    Same      		  753387	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0009.jpg
+	    Same      		   20179	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0039.jpg
+	    Same      		 1209851	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0069.jpg
+	    Same      		   14479	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0099.jpg
+	    Same      		   12750	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0129.jpg
+	    Same      		 1547434	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0159.jpg
+	    Same      		  738014	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0189.jpg
+	    Same      		  665111	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0219.jpg
+	    Same      		   63784	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0249.jpg
+	    Same      		  700160	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0279.jpg
+	    Same      		  898547	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0309.jpg
+	    Same      		   30468	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0339.jpg
+	    Same      		 1589008	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0369.jpg
+	    Same      		    4035	C:\SyncTest\src\Projects\2024\Beta Plaza\Images\file_0399.jpg
+	                  14	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\
+	    Same      		 1806882	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0007.pdf
+	    Same      		   16773	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0037.pdf
+	    Same      		  662757	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0067.pdf
+	    Same      		 1237250	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0097.pdf
+	    Same      		  432187	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0127.pdf
+	    Same      		 2077621	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0157.pdf
+	    Same      		 1134813	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0187.pdf
+	    Same      		  436948	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0217.pdf
+	    Same      		  275136	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0247.pdf
+	    Same      		 1588542	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0277.pdf
+	    Same      		 1450945	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0307.pdf
+	    Same      		   13418	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0337.pdf
+	    Same      		 1680610	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0367.pdf
+	    Same      		 1666559	C:\SyncTest\src\Projects\2024\Beta Plaza\PDF\file_0397.pdf
+	                  14	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\
+	    Same      		    3785	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0005.rvt
+	    Same      		  527440	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0035.rvt
+	    Same      		 1973025	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0065.rvt
+	    Same      		 1313703	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0095.rvt
+	    Same      		 1237499	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0125.rvt
+	    Same      		   11942	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0155.rvt
+	    Same      		 1589732	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0185.rvt
+	    Same      		  524037	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0215.rvt
+	    Same      		  940772	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0245.rvt
+	    Same      		 2010910	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0275.rvt
+	    Same      		   13016	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0305.rvt
+	    Same      		 1177111	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0335.rvt
+	    Same      		 1672470	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0365.rvt
+	    Same      		 1756324	C:\SyncTest\src\Projects\2024\Beta Plaza\Revit\file_0395.rvt
+	                   2	C:\SyncTest\src\Projects\2024\Beta Plaza\~snapshot\
+	    Same      		   10240	C:\SyncTest\src\Projects\2024\Beta Plaza\~snapshot\snap1.bin
+	    Same      		   10240	C:\SyncTest\src\Projects\2024\Beta Plaza\~snapshot\snap2.bin
+	                   0	C:\SyncTest\src\Projects\2024\Gamma Bridge\
+	                  13	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\
+	    Same      		 1537180	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0011.dwg
+	    Same      		  822370	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0041.dwg
+	    Same      		  653268	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0071.dwg
+	    Same      		 2035920	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0101.dwg
+	    Same      		 1023306	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0131.dwg
+	    Same      		 1687442	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0161.dwg
+	    Same      		 1583744	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0191.dwg
+	    Same      		  210084	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0221.dwg
+	    Same      		 1907233	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0251.dwg
+	    Same      		  933748	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0281.dwg
+	    Same      		   13633	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0311.dwg
+	    Same      		   17647	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0341.dwg
+	    Same      		  574505	C:\SyncTest\src\Projects\2024\Gamma Bridge\CAD\file_0371.dwg
+	                  13	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\
+	    Same      		  442571	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0013.docx
+	    Same      		  972803	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0043.docx
+	    Same      		 1755422	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0073.docx
+	    Same      		  942735	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0103.docx
+	    Same      		 1432982	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0133.docx
+	    Same      		 1831652	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0163.docx
+	    Same      		 1093689	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0193.docx
+	    Same      		   22655	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0223.docx
+	    Same      		   35953	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0253.docx
+	    Same      		 1232163	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0283.docx
+	    Same      		 1112761	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0313.docx
+	    Same      		   18625	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0343.docx
+	    Same      		    4045	C:\SyncTest\src\Projects\2024\Gamma Bridge\Docs\file_0373.docx
+	                  13	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\
+	    Same      		 1018962	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0014.jpg
+	    Same      		  892682	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0044.jpg
+	    Same      		   50005	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0074.jpg
+	    Same      		   17238	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0104.jpg
+	    Same      		    1855	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0134.jpg
+	    Same      		    5815	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0164.jpg
+	    Same      		 1522406	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0194.jpg
+	    Same      		  371091	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0224.jpg
+	    Same      		 2021691	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0254.jpg
+	    Same      		   12280	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0284.jpg
+	    Same      		    4762	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0314.jpg
+	    Same      		 1051719	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0344.jpg
+	    Same      		 1499939	C:\SyncTest\src\Projects\2024\Gamma Bridge\Images\file_0374.jpg
+	                  13	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\
+	  *EXTRA File 		    5120	C:\SyncTest\dst\Projects\2024\Gamma Bridge\PDF\extra cesky soubor.pdf
+	    Same      		   15080	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0012.pdf
+	    Same      		  234579	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0042.pdf
+	    Same      		   11174	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0072.pdf
+	    Same      		    4215	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0102.pdf
+	    Same      		  789050	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0132.pdf
+	    Same      		    9955	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0162.pdf
+	    Same      		    7099	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0192.pdf
+	    Same      		 1902781	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0222.pdf
+	    Same      		 1814756	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0252.pdf
+	    Same      		  389756	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0282.pdf
+	    Same      		    8517	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0312.pdf
+	    Same      		   15033	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0342.pdf
+	    Same      		  345816	C:\SyncTest\src\Projects\2024\Gamma Bridge\PDF\file_0372.pdf
+	                  13	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\
+	    Same      		 1218367	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0010.rvt
+	    Same      		 1161268	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0040.rvt
+	    Same      		   68785	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0070.rvt
+	    Same      		   18510	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0100.rvt
+	    Same      		    9005	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0130.rvt
+	    Same      		   17424	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0160.rvt
+	    Same      		   17191	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0190.rvt
+	    Same      		  405716	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0220.rvt
+	    Same      		  851449	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0250.rvt
+	    Same      		 1391527	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0280.rvt
+	    Same      		  345046	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0310.rvt
+	    Same      		 1781651	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0340.rvt
+	    Same      		  998419	C:\SyncTest\src\Projects\2024\Gamma Bridge\Revit\file_0370.rvt
+	                   0	C:\SyncTest\src\Projects\2025\
+	  New Dir          0	C:\SyncTest\src\Projects\2025\New Project\
+	  New Dir          1	C:\SyncTest\src\Projects\2025\New Project\CAD\
+	    New File  		   30720	C:\SyncTest\src\Projects\2025\New Project\CAD\b.dwg
+	  New Dir          1	C:\SyncTest\src\Projects\2025\New Project\Revit\
+	    New File  		   30720	C:\SyncTest\src\Projects\2025\New Project\Revit\a.rvt
+	                   0	C:\SyncTest\src\Projects\2025\Zeta Works\
+	                  13	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\
+	    Same      		    9586	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0026.dwg
+	    Same      		    4465	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0056.dwg
+	    Same      		   19302	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0086.dwg
+	    Same      		 1859000	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0116.dwg
+	    Same      		 1638669	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0146.dwg
+	    Same      		   20893	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0176.dwg
+	    Same      		  814811	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0206.dwg
+	    Same      		 1216513	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0236.dwg
+	    Same      		 1633697	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0266.dwg
+	    Same      		  438200	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0296.dwg
+	    Same      		    6685	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0326.dwg
+	    Same      		 1219660	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0356.dwg
+	    Same      		    4544	C:\SyncTest\src\Projects\2025\Zeta Works\CAD\file_0386.dwg
+	                  13	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\
+	    Same      		   42395	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0028.docx
+	    Same      		   13564	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0058.docx
+	    Same      		    4407	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0088.docx
+	    Same      		  305669	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0118.docx
+	    Same      		 1513825	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0148.docx
+	    Same      		 1763812	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0178.docx
+	    Same      		    8606	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0208.docx
+	    Same      		 1245057	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0238.docx
+	    Same      		 2074365	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0268.docx
+	    Same      		   12107	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0298.docx
+	    Same      		 1827112	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0328.docx
+	    Same      		  215551	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0358.docx
+	    Same      		   19830	C:\SyncTest\src\Projects\2025\Zeta Works\Docs\file_0388.docx
+	                  13	C:\SyncTest\src\Projects\2025\Zeta Works\Images\
+	    Same      		 1533181	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0029.jpg
+	    Same      		  958898	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0059.jpg
+	    Same      		  840572	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0089.jpg
+	    Same      		  839407	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0119.jpg
+	    Same      		 1091204	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0149.jpg
+	    Same      		  575487	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0179.jpg
+	    Same      		  694450	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0209.jpg
+	    Same      		   19250	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0239.jpg
+	    Same      		  158691	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0269.jpg
+	    Same      		  446668	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0299.jpg
+	    Same      		   49877	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0329.jpg
+	    Same      		 1817389	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0359.jpg
+	    Same      		 1398473	C:\SyncTest\src\Projects\2025\Zeta Works\Images\file_0389.jpg
+	                  13	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\
+	    Same      		   17810	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0027.pdf
+	    Same      		 2062506	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0057.pdf
+	    Same      		 1857159	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0087.pdf
+	    Same      		  440146	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0117.pdf
+	    Same      		  231533	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0147.pdf
+	    Same      		    5350	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0177.pdf
+	    Same      		  541633	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0207.pdf
+	    Same      		 1612620	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0237.pdf
+	    Same      		    5701	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0267.pdf
+	    Same      		  411361	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0297.pdf
+	    Same      		  509778	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0327.pdf
+	    Same      		 1220085	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0357.pdf
+	    Same      		 1817234	C:\SyncTest\src\Projects\2025\Zeta Works\PDF\file_0387.pdf
+	                  13	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\
+	    Same      		   20084	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0025.rvt
+	    Same      		  110838	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0055.rvt
+	    Same      		  522017	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0085.rvt
+	    Same      		   19221	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0115.rvt
+	    Same      		  445135	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0145.rvt
+	    Same      		 1202613	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0175.rvt
+	    Same      		 2045700	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0205.rvt
+	    Same      		 1230996	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0235.rvt
+	    Same      		  408019	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0265.rvt
+	    Same      		  811118	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0295.rvt
+	    Same      		  880609	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0325.rvt
+	    Same      		 1289598	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0355.rvt
+	    Same      		    3957	C:\SyncTest\src\Projects\2025\Zeta Works\Revit\file_0385.rvt
+	                   4	C:\SyncTest\src\Unicode\
+	    Same      		    4096	C:\SyncTest\src\Unicode\Pr¡lis zlutoucky kun.txt
+	    Same      		    4096	C:\SyncTest\src\Unicode\rocket ?? launch.txt
+	    Same      		    4096	C:\SyncTest\src\Unicode\Smith & Sons report (final) v2.txt
+	    Same      		    4096	C:\SyncTest\src\Unicode\?????.txt
+	                   1	C:\SyncTest\src\Unicode\Slozka cesk \
+	    Same      		    4096	C:\SyncTest\src\Unicode\Slozka cesk \Uprava  c.docx
+	                   1	C:\SyncTest\src\Unicode\???????\
+	    Same      		    4096	C:\SyncTest\src\Unicode\???????\????.txt
+	  New Dir          4	C:\SyncTest\src\Unicode_new\
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\Pr¡lis zlutoucky kun.txt
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\rocket ?? launch.txt
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\Smith & Sons report (final) v2.txt
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\?????.txt
+	  New Dir          1	C:\SyncTest\src\Unicode_new\Slozka cesk \
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\Slozka cesk \Uprava  c.docx
+	  New Dir          1	C:\SyncTest\src\Unicode_new\???????\
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\???????\????.txt
+
+------------------------------------------------------------------------------
+
+                Total     Copied   Skipped  Mismatch    FAILED    Extras
+    Dirs :         67         12        55         0         0         3
+   Files :        434        434         0         0         0         7
+   Bytes : 3762159009 3762159009         0         0         0     55296
+   Times :    0:00:00    0:00:00                       0:00:00   0:00:00
+   Ended : Monday, December 7, 2026 12:41:43 PM
+

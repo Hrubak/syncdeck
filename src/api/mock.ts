@@ -1,0 +1,618 @@
+import type { Backend, Unsubscribe } from "./backend";
+import {
+  emptyClassStats,
+  emptyTotals,
+  FILE_CLASSES,
+  type ActionClass,
+  type ActionItem,
+  type ItemPage,
+  type ItemQuery,
+  type Job,
+  type JobDraft,
+  type Progress,
+  type RunFinished,
+  type RunKind,
+  type RunSummary,
+  type SpeedSample,
+  defaultDraft,
+} from "../lib/types";
+import { commandLine } from "../lib/robocopyArgs";
+import { nextRun } from "../lib/schedule";
+
+/* ------------------------------------------------------------------ */
+/* Deterministic procedural dataset: 1M+ virtual rows without storing them. */
+
+function hash(n: number): number {
+  n = (n ^ 61) ^ (n >>> 16);
+  n = (n + (n << 3)) | 0;
+  n = n ^ (n >>> 4);
+  n = Math.imul(n, 0x27d4eb2d);
+  n = n ^ (n >>> 15);
+  return n >>> 0;
+}
+const rnd = (i: number, salt: number) => hash(i * 7919 + salt * 104729) / 4294967296;
+
+const CLIENTS = ["ACME Tower", "Harbor Point", "Northgate Campus", "Riverside Clinic", "Metro Line 4", "Oakridge School", "Cedar Lofts", "Westfield Depot"];
+const DISCIPLINES = ["Architecture", "Structural", "MEP", "Civil", "Landscape", "Interiors"];
+const STAGES = ["01_Concept", "02_Schematic", "03_DD", "04_CD", "05_CA", "Archive"];
+const KINDS = [
+  { dir: "Revit", ext: [".rvt", ".rfa"], min: 1e6, max: 700e6 },
+  { dir: "CAD", ext: [".dwg", ".dxf"], min: 2e5, max: 40e6 },
+  { dir: "PDF", ext: [".pdf"], min: 1e5, max: 60e6 },
+  { dir: "Images", ext: [".jpg", ".png", ".tif"], min: 3e5, max: 30e6 },
+  { dir: "Docs", ext: [".docx", ".xlsx", ".msg"], min: 2e4, max: 5e6 },
+  { dir: "Renders", ext: [".exr", ".png", ".mp4"], min: 2e6, max: 1.6e9 },
+];
+const WORDS = ["Level", "Section", "Detail", "Plan", "Elevation", "Facade", "Core", "Roof", "Site", "Stair", "Lobby", "Podium", "Grid", "Model", "Schedule", "Sheet", "Markup", "RFI", "Submittal", "Příloha"];
+
+function itemPath(root: string, i: number): string {
+  const c = CLIENTS[Math.floor(rnd(i >> 9, 1) * CLIENTS.length)];
+  const d = DISCIPLINES[Math.floor(rnd(i >> 7, 2) * DISCIPLINES.length)];
+  const st = STAGES[Math.floor(rnd(i >> 6, 3) * STAGES.length)];
+  const k = KINDS[Math.floor(rnd(i >> 4, 4) * KINDS.length)];
+  const w1 = WORDS[Math.floor(rnd(i, 5) * WORDS.length)];
+  const w2 = WORDS[Math.floor(rnd(i, 6) * WORDS.length)];
+  const ext = k.ext[Math.floor(rnd(i, 7) * k.ext.length)];
+  const year = 2019 + Math.floor(rnd(i >> 9, 8) * 7);
+  return `${root}\\${year}\\${c}\\${d}\\${st}\\${k.dir}\\${w1}_${w2}_${String(i % 9973).padStart(4, "0")}${ext}`;
+}
+
+function itemSize(i: number): number {
+  const k = KINDS[Math.floor(rnd(i >> 4, 4) * KINDS.length)];
+  const r = rnd(i, 9);
+  // log-uniform between min and max, skewed toward small files
+  return Math.round(Math.exp(Math.log(k.min) + Math.pow(r, 4.5) * (Math.log(k.max) - Math.log(k.min))));
+}
+
+interface Dataset {
+  count: number;
+  cls: Uint8Array;
+  size: Float64Array;
+  root: string;
+  dstRoot: string;
+  error: Uint16Array;
+}
+
+const CLS_ORDER: ActionClass[] = ["new", "newer", "changed", "older", "extra", "failed"];
+
+/** Class mix depends on job: migrations are mostly "new", incremental mirrors are mostly newer/extra. */
+function buildDataset(seed: number, count: number, mix: number[], root: string, dstRoot: string): Dataset {
+  const cls = new Uint8Array(count);
+  const size = new Float64Array(count);
+  const error = new Uint16Array(count);
+  const cum: number[] = [];
+  mix.reduce((a, b, idx) => ((cum[idx] = a + b), a + b), 0);
+  for (let i = 0; i < count; i++) {
+    const r = rnd(i, seed);
+    let c = 0;
+    while (c < cum.length - 1 && r > cum[c]) c++;
+    cls[i] = c;
+    size[i] = itemSize(i + seed * 1000);
+  }
+  return { count, cls, size, root, dstRoot, error };
+}
+
+/* ------------------------------------------------------------------ */
+
+interface MockJobRecord {
+  job: Job;
+  dataset: { seed: number; count: number; mix: number[] };
+}
+
+interface Store {
+  jobs: MockJobRecord[];
+  runs: RunSummary[];
+}
+
+const STORE_KEY = "syncdeck.mock.v5";
+
+function iso(offsetMs: number) {
+  return new Date(Date.now() + offsetMs).toISOString();
+}
+
+function uid(prefix: string) {
+  return `${prefix}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function speedCurve(durationSec: number, avg: number, seed: number, bytesTotal: number): SpeedSample[] {
+  const n = Math.min(240, Math.max(20, Math.round(durationSec / 5)));
+  const out: SpeedSample[] = [];
+  let bytes = 0;
+  const raw: number[] = [];
+  for (let k = 0; k < n; k++) {
+    const x = k / n;
+    const ramp = Math.min(1, x * 12);
+    const wave = 1 + 0.18 * Math.sin(x * 23 + seed) + 0.12 * Math.sin(x * 61 + seed * 2);
+    const dip = rnd(k, seed) > 0.93 ? 0.35 : 1;
+    raw.push(Math.max(0.05, ramp * wave * dip));
+  }
+  const mean = raw.reduce((a, b) => a + b, 0) / n;
+  const dt = durationSec / n;
+  for (let k = 0; k < n; k++) {
+    const bps = (raw[k] / mean) * avg;
+    bytes = Math.min(bytesTotal, bytes + bps * dt);
+    out.push({ t: (k + 1) * dt, bps, bytes });
+  }
+  out[out.length - 1].bytes = bytesTotal;
+  return out;
+}
+
+function summarize(ds: Dataset, job: Job, kind: RunKind, status: RunSummary["status"], startedAt: string, durationSec: number, scale = 1): RunSummary {
+  const byClass = emptyClassStats();
+  for (let i = 0; i < ds.count; i++) {
+    const c = CLS_ORDER[ds.cls[i]];
+    if (c === "extra" && job.mode !== "mirror") continue;
+    if (c === "failed" && kind === "preview") continue;
+    byClass[c].files++;
+    byClass[c].bytes += ds.size[i];
+  }
+  if (scale !== 1) {
+    for (const k of Object.keys(byClass) as ActionClass[]) {
+      byClass[k].files = Math.round(byClass[k].files * scale);
+      byClass[k].bytes = Math.round(byClass[k].bytes * scale);
+    }
+  }
+  const copyFiles = byClass.new.files + byClass.newer.files + byClass.changed.files + byClass.older.files;
+  const copyBytes = byClass.new.bytes + byClass.newer.bytes + byClass.changed.bytes + byClass.older.bytes;
+  const sameFiles = Math.round(ds.count * (scale === 1 ? 0.6 : 1.4));
+  const sameBytes = sameFiles * 2.4e6;
+  const files = emptyTotals();
+  files.total = copyFiles + sameFiles + byClass.failed.files;
+  files.copied = copyFiles;
+  files.skipped = sameFiles;
+  files.failed = byClass.failed.files;
+  files.extras = byClass.extra.files;
+  const bytes = emptyTotals();
+  bytes.total = copyBytes + sameBytes + byClass.failed.bytes;
+  bytes.copied = copyBytes;
+  bytes.skipped = sameBytes;
+  bytes.failed = byClass.failed.bytes;
+  bytes.extras = byClass.extra.bytes;
+  const dirs = { ...emptyTotals(), total: Math.round(ds.count / 18), copied: Math.round(byClass.new.files / 30), extras: job.mode === "mirror" ? Math.round(byClass.extra.files / 25) : 0 };
+  byClass.newDir.files = dirs.copied;
+  byClass.extraDir.files = dirs.extras;
+  const avg = kind === "execute" ? copyBytes / Math.max(1, durationSec) : 0;
+  const samples = kind === "execute" ? speedCurve(durationSec, avg, ds.count % 17, copyBytes) : [];
+  const flags: string[] = [];
+  if (copyFiles) flags.push("files-copied");
+  if (byClass.extra.files) flags.push("extras");
+  if (byClass.changed.files) flags.push("mismatches");
+  if (byClass.failed.files) flags.push("failures");
+  return {
+    id: uid("run"),
+    jobId: job.id,
+    jobName: job.name,
+    kind,
+    mode: job.mode,
+    status,
+    startedAt,
+    endedAt: new Date(new Date(startedAt).getTime() + durationSec * 1000).toISOString(),
+    durationSec,
+    exitCode: (copyFiles ? 1 : 0) | (byClass.extra.files ? 2 : 0) | (byClass.changed.files ? 4 : 0) | (byClass.failed.files ? 8 : 0),
+    exitFlags: flags,
+    byClass,
+    dirs,
+    files,
+    bytes,
+    bytesPlanned: copyBytes,
+    bytesDone: kind === "execute" ? copyBytes : 0,
+    filesPlanned: copyFiles,
+    filesDone: kind === "execute" ? copyFiles : 0,
+    avgBps: avg,
+    peakBps: samples.reduce((m, s) => Math.max(m, s.bps), 0),
+    speedSamples: samples,
+    itemsStored: "all",
+    commandLine: commandLine(job, kind),
+    logPath: `C:\\ProgramData\\Syncdeck\\logs\\${job.id}\\${startedAt.slice(0, 10)}.log`,
+  };
+}
+
+function seed(): Store {
+  const base = defaultDraft();
+  const mk = (over: Partial<JobDraft>, ds: MockJobRecord["dataset"], createdDays: number): MockJobRecord => {
+    const draft = { ...base, ...over, filters: { ...base.filters, ...(over.filters ?? {}) }, options: { ...base.options, ...(over.options ?? {}) }, schedule: { ...base.schedule, ...(over.schedule ?? {}) } };
+    const job: Job = { ...draft, id: uid("job"), createdAt: iso(-createdDays * 86400e3), updatedAt: iso(-2 * 86400e3) };
+    return { job, dataset: ds };
+  };
+  const jobs: MockJobRecord[] = [
+    mk({ name: "Projects → NAS migration", source: "\\\\fs01\\Projects", destination: "\\\\nas02\\Projects", mode: "mirror", options: { ...base.options, threads: 32, backupMode: true, copySecurity: true }, schedule: { kind: "daily", dailyTime: "22:30", days: [1, 2, 3, 4, 5], enabled: true, intervalMinutes: 60 } }, { seed: 11, count: 1_250_000, mix: [0.52, 0.2, 0.03, 0.01, 0.235, 0.005] }, 40),
+    mk({ name: "CAD Standards", source: "D:\\CAD\\Standards", destination: "\\\\nas02\\CAD\\Standards", mode: "mirror", schedule: { kind: "interval", intervalMinutes: 120, dailyTime: "00:00", days: [], enabled: true } }, { seed: 23, count: 18_400, mix: [0.2, 0.55, 0.05, 0.0, 0.2, 0.0] }, 20),
+    mk({ name: "Renders archive", source: "R:\\Renders", destination: "\\\\archive01\\Renders\\2026", mode: "copy", options: { ...base.options, threads: 8 } }, { seed: 37, count: 92_000, mix: [0.9, 0.07, 0.01, 0.0, 0.0, 0.02] }, 12),
+    mk({ name: "Finance share backup", source: "\\\\fs01\\Finance", destination: "E:\\Backup\\Finance", mode: "copy", schedule: { kind: "daily", dailyTime: "02:00", days: [], enabled: true, intervalMinutes: 60 } }, { seed: 41, count: 64_000, mix: [0.5, 0.45, 0.02, 0.0, 0.0, 0.03] }, 60),
+  ];
+  const runs: RunSummary[] = [];
+  const statuses: RunSummary["status"][] = ["success", "warning", "success", "success", "failed", "success", "success", "warning"];
+  jobs.forEach((rec, ji) => {
+    const ds = getDataset(rec);
+    const histN = [8, 14, 3, 10][ji];
+    for (let k = histN; k >= 1; k--) {
+      const scale = k === histN ? 1 : 0.01 + rnd(k, ji + 7) * 0.07;
+      const durationSec = Math.max(30, [5400 * 8, 140, 3200, 600][ji] * scale * (0.7 + rnd(k, ji) * 0.6) * (k === histN ? 1 : 3));
+      const status = ji === 2 && k === 1 ? "warning" : ji === 3 && k === 1 ? "failed" : statuses[(k + ji) % statuses.length];
+      const r = summarize(ds, rec.job, "execute", status, iso(-k * 86400e3 - ji * 3600e3), durationSec, scale);
+      if (status !== "failed") {
+        // keep demo history internally consistent: success only when nothing failed
+        r.status = r.files.failed > 0 && rnd(k, ji + 3) > 0.35 ? "warning" : "success";
+        if (r.status === "success") {
+          r.byClass.failed = { files: 0, bytes: 0 };
+          r.files.failed = 0;
+          r.bytes.failed = 0;
+          r.exitFlags = r.exitFlags.filter((f) => f !== "failures");
+          r.exitCode = (r.exitCode ?? 0) & 7;
+        }
+      }
+      if (status === "failed") {
+        r.error = ji === 3 ? "ERROR 53: The network path was not found. (\\\\fs01\\Finance)" : "Retry limit exceeded on 412 files";
+      }
+      runs.push(r);
+    }
+  });
+  return { jobs, runs };
+}
+
+const datasetCache = new Map<string, Dataset>();
+function getDataset(rec: MockJobRecord): Dataset {
+  let d = datasetCache.get(rec.job.id);
+  if (!d) {
+    d = buildDataset(rec.dataset.seed, rec.dataset.count, rec.dataset.mix, rec.job.source, rec.job.destination);
+    datasetCache.set(rec.job.id, d);
+  }
+  return d;
+}
+
+function load(): Store {
+  try {
+    const raw = localStorage.getItem(STORE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    /* ignore */
+  }
+  const s = seed();
+  save(s);
+  return s;
+}
+
+function save(s: Store) {
+  try {
+    localStorage.setItem(STORE_KEY, JSON.stringify(s));
+  } catch {
+    /* quota: drop samples of old runs */
+  }
+}
+
+/* ------------------------------------------------------------------ */
+
+interface ActiveRun {
+  progress: Progress;
+  job: Job;
+  ds: Dataset;
+  timer: number;
+  started: number;
+  order: Int32Array; // indices of items to process, in order
+  cursor: number;
+  carry: number;
+  cancelled: boolean;
+  targetAvg: number;
+}
+
+export function createMockBackend(): Backend {
+  const store = load();
+  const active = new Map<string, ActiveRun>();
+  const progressSubs = new Set<(p: Progress) => void>();
+  const finishedSubs = new Set<(f: RunFinished) => void>();
+  const runDatasets = new Map<string, { jobId: string; failedUpTo?: number }>();
+
+  const rec = (id: string) => {
+    const r = store.jobs.find((j) => j.job.id === id);
+    if (!r) throw new Error(`Job not found: ${id}`);
+    return r;
+  };
+
+  const decorate = (r: MockJobRecord): Job => {
+    const runs = store.runs.filter((x) => x.jobId === r.job.id);
+    const exec = runs.filter((x) => x.kind === "execute").sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const prev = runs.filter((x) => x.kind === "preview").sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const lastRun = exec[0] ?? null;
+    const nr = nextRun(r.job.schedule, lastRun?.startedAt);
+    return { ...r.job, lastRun: lastRun ? { ...lastRun, speedSamples: lastRun.speedSamples.filter((_, i) => i % 4 === 0) } : null, lastPreview: prev[0] ?? null, nextRunAt: nr?.toISOString() ?? null };
+  };
+
+  const finish = (a: ActiveRun, status: RunSummary["status"]) => {
+    window.clearInterval(a.timer);
+    active.delete(a.progress.runId);
+    const elapsed = (performance.now() - a.started) / 1000;
+    const base = summarize(a.ds, a.job, a.progress.kind, status, new Date(Date.now() - elapsed * 1000).toISOString(), elapsed);
+    const summary: RunSummary = { ...base, id: a.progress.runId };
+    if (a.progress.kind === "execute") {
+      summary.speedSamples = a.progress.samples;
+      summary.bytesDone = a.progress.bytesDone;
+      summary.filesDone = a.progress.filesDone;
+      summary.avgBps = a.progress.bytesDone / Math.max(1, elapsed);
+      summary.peakBps = a.progress.samples.reduce((m, s) => Math.max(m, s.bps), 0);
+      if (status === "cancelled") summary.exitFlags = [...summary.exitFlags, "cancelled"];
+    }
+    store.runs.push(summary);
+    save(store);
+    finishedSubs.forEach((cb) => cb({ runId: summary.id, jobId: summary.jobId, summary }));
+  };
+
+  const tick = (a: ActiveRun) => {
+    const p = a.progress;
+    const now = performance.now();
+    const elapsed = (now - a.started) / 1000;
+    p.elapsedSec = elapsed;
+    if (a.cancelled) return finish(a, "cancelled");
+
+    if (p.kind === "preview") {
+      // Scanning: walk the dataset quickly, report counts.
+      p.phase = "scanning";
+      const step = Math.max(2000, Math.ceil(a.ds.count / 14));
+      const end = Math.min(a.ds.count, a.cursor + step);
+      for (let i = a.cursor; i < end; i++) {
+        const c = CLS_ORDER[a.ds.cls[i]];
+        if (c === "extra" && a.job.mode !== "mirror") continue;
+        p.counts[c]++;
+        p.filesDone++;
+        if (c !== "extra") p.bytesDone += a.ds.size[i];
+      }
+      p.currentFile = itemPath(a.ds.root, end - 1);
+      a.cursor = end;
+      p.bytesTotal = p.bytesDone;
+      p.filesTotal = p.filesDone;
+      progressSubs.forEach((cb) => cb({ ...p }));
+      if (a.cursor >= a.ds.count) finish(a, "success");
+      return;
+    }
+
+    // Execute: simulate throughput with ramps, waves, dips.
+    p.phase = "copying";
+    const x = elapsed;
+    const wave = 1 + 0.2 * Math.sin(x / 3.1) + 0.1 * Math.sin(x / 0.9);
+    const dip = Math.floor(x / 7) % 5 === 3 ? 0.45 : 1;
+    const ramp = Math.min(1, x / 2.5);
+    const bps = a.targetAvg * wave * dip * ramp * (0.92 + Math.random() * 0.16);
+    const dt = 0.25;
+    let budget = bps * dt + a.carry;
+    while (a.cursor < a.order.length) {
+      const i = a.order[a.cursor];
+      const sz = a.ds.size[i];
+      const c = CLS_ORDER[a.ds.cls[i]];
+      if (c === "extra") {
+        p.counts.extra++;
+        a.cursor++;
+        continue;
+      }
+      const remainingOfFile = sz - p.currentFilePct * sz;
+      if (budget >= remainingOfFile) {
+        budget -= remainingOfFile;
+        p.bytesDone += remainingOfFile;
+        p.counts[c]++;
+        if (c === "failed") p.failed++;
+        p.filesDone++;
+        p.currentFilePct = 0;
+        a.cursor++;
+      } else {
+        p.bytesDone += budget;
+        p.currentFilePct += budget / sz;
+        p.currentFile = itemPath(a.ds.root, i);
+        p.currentFileSize = sz;
+        budget = 0;
+        break;
+      }
+    }
+    a.carry = budget;
+    p.bps = bps;
+    const remaining = p.bytesTotal - p.bytesDone;
+    p.etaSec = bps > 0 ? remaining / (p.bytesDone / Math.max(0.5, elapsed)) : null;
+    p.samples = [...p.samples, { t: elapsed, bps, bytes: p.bytesDone }];
+    if (p.samples.length > 1200) p.samples = p.samples.filter((_, k) => k % 2 === 0);
+    progressSubs.forEach((cb) => cb({ ...p, samples: p.samples }));
+    if (a.cursor >= a.order.length) {
+      p.bytesDone = p.bytesTotal;
+      finish(a, p.failed > 0 ? "warning" : "success");
+    }
+  };
+
+  const backend: Backend = {
+    kind: "mock",
+    async listJobs() {
+      return store.jobs.map(decorate);
+    },
+    async getJob(id) {
+      return decorate(rec(id));
+    },
+    async saveJob(draft) {
+      const now = new Date().toISOString();
+      if (draft.id) {
+        const r = rec(draft.id);
+        r.job = { ...r.job, ...draft, id: r.job.id, updatedAt: now };
+        datasetCache.delete(r.job.id);
+        save(store);
+        return decorate(r);
+      }
+      const job: Job = { ...draft, id: uid("job"), createdAt: now, updatedAt: now };
+      // A new job gets a modest dataset so the live run finishes in about a minute.
+      const r: MockJobRecord = { job, dataset: { seed: 50 + store.jobs.length, count: 42_000, mix: [0.7, 0.15, 0.02, 0.01, 0.11, 0.01] } };
+      store.jobs.push(r);
+      save(store);
+      return decorate(r);
+    },
+    async deleteJob(id) {
+      store.jobs = store.jobs.filter((j) => j.job.id !== id);
+      store.runs = store.runs.filter((r) => r.jobId !== id);
+      save(store);
+    },
+    async startRun(jobId, kind) {
+      const r = rec(jobId);
+      for (const a of active.values()) if (a.job.id === jobId) throw new Error("This job is already running.");
+      const ds = getDataset(r);
+      const runId = uid("run");
+      runDatasets.set(runId, { jobId });
+      const counts = Object.fromEntries([...FILE_CLASSES, "newDir", "extraDir"].map((c) => [c, 0])) as Progress["counts"];
+      let bytesTotal = 0;
+      let filesTotal = 0;
+      const idx: number[] = [];
+      if (kind === "execute") {
+        for (let i = 0; i < ds.count; i++) {
+          const c = CLS_ORDER[ds.cls[i]];
+          if (c === "extra" && r.job.mode !== "mirror") continue;
+          idx.push(i);
+          if (c !== "extra") {
+            bytesTotal += ds.size[i];
+            filesTotal++;
+          }
+        }
+      }
+      const progress: Progress = {
+        runId,
+        jobId,
+        kind,
+        phase: "starting",
+        bytesDone: 0,
+        bytesTotal,
+        filesDone: 0,
+        filesTotal,
+        currentFile: "",
+        currentFileSize: 0,
+        currentFilePct: 0,
+        bps: 0,
+        etaSec: null,
+        elapsedSec: 0,
+        counts,
+        failed: 0,
+        samples: [],
+      };
+      const a: ActiveRun = {
+        progress,
+        job: r.job,
+        ds,
+        started: performance.now(),
+        order: Int32Array.from(idx),
+        cursor: 0,
+        carry: 0,
+        cancelled: false,
+        // Simulate ~75 s runs regardless of dataset size, at realistic-looking speeds.
+        targetAvg: Math.min(1.15e9, Math.max(180e6, bytesTotal / 75)),
+        timer: 0,
+      };
+      a.timer = window.setInterval(() => tick(a), 250);
+      active.set(runId, a);
+      return runId;
+    },
+    async cancelRun(runId) {
+      const a = active.get(runId);
+      if (a) a.cancelled = true;
+    },
+    async activeRuns() {
+      return [...active.values()].map((a) => ({ ...a.progress }));
+    },
+    async getRun(runId) {
+      const r = store.runs.find((x) => x.id === runId);
+      if (!r) throw new Error(`Run not found: ${runId}`);
+      return r;
+    },
+    async listRuns(jobId, limit) {
+      return store.runs
+        .filter((r) => !jobId || r.jobId === jobId)
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+        .slice(0, limit);
+    },
+    async queryItems(runId, q: ItemQuery): Promise<ItemPage> {
+      const run = store.runs.find((x) => x.id === runId);
+      const jobId = run?.jobId ?? runDatasets.get(runId)?.jobId;
+      if (!jobId) return { total: 0, items: [], partial: false };
+      const r = rec(jobId);
+      const ds = getDataset(r);
+      const want = new Set(q.classes.map((c) => CLS_ORDER.indexOf(c)).filter((c) => c >= 0));
+      const s = q.search.trim().toLowerCase();
+      const mirror = r.job.mode === "mirror";
+      const extraIdx = CLS_ORDER.indexOf("extra");
+      const items: ActionItem[] = [];
+      let total = 0;
+      for (let i = 0; i < ds.count; i++) {
+        const c = ds.cls[i];
+        if (c === extraIdx && !mirror) continue;
+        if (want.size && !want.has(c)) continue;
+        const root = c === extraIdx ? ds.dstRoot : ds.root;
+        if (s) {
+          const p = itemPath(root, i);
+          if (!p.toLowerCase().includes(s)) continue;
+          if (total >= q.offset && items.length < q.limit) items.push(mkItem(i, c, p, ds));
+          total++;
+          continue;
+        }
+        if (total >= q.offset && items.length < q.limit) items.push(mkItem(i, c, itemPath(root, i), ds));
+        total++;
+      }
+      return { total, items, partial: false };
+    },
+    async folderBreakdown(runId, depth, limit) {
+      const run = store.runs.find((x) => x.id === runId);
+      if (!run) return [];
+      const r = rec(run.jobId);
+      const ds = getDataset(r);
+      const agg = new Map<string, { bytes: number; files: number }>();
+      const extraIdx = CLS_ORDER.indexOf("extra");
+      for (let i = 0; i < ds.count; i++) {
+        if (ds.cls[i] === extraIdx) continue;
+        const rel = itemPath("", i).split("\\").slice(1, 1 + depth).join("\\");
+        const a = agg.get(rel) ?? { bytes: 0, files: 0 };
+        a.bytes += ds.size[i];
+        a.files++;
+        agg.set(rel, a);
+      }
+      return [...agg.entries()].map(([folder, v]) => ({ folder, ...v })).sort((a, b) => b.bytes - a.bytes).slice(0, limit);
+    },
+    async readLog(runId) {
+      const r = store.runs.find((x) => x.id === runId);
+      if (!r) return "";
+      const lines = [
+        "-------------------------------------------------------------------------------",
+        "   ROBOCOPY     ::     Robust File Copy for Windows",
+        "-------------------------------------------------------------------------------",
+        `  Started : ${new Date(r.startedAt).toString()}`,
+        `   Command: ${r.commandLine}`,
+        "",
+        ...Array.from({ length: 40 }, (_, k) => `\t    New File  \t\t${Math.round(itemSize(k))}\t${itemPath("\\\\fs01\\Projects", k)}`),
+        "",
+        "               Total    Copied   Skipped  Mismatch    FAILED    Extras",
+        `    Dirs :  ${r.dirs.total}  ${r.dirs.copied}  ${r.dirs.skipped}  0  ${r.dirs.failed}  ${r.dirs.extras}`,
+        `   Files :  ${r.files.total}  ${r.files.copied}  ${r.files.skipped}  0  ${r.files.failed}  ${r.files.extras}`,
+        `   Bytes :  ${r.bytes.total}  ${r.bytes.copied}  ${r.bytes.skipped}  0  ${r.bytes.failed}  ${r.bytes.extras}`,
+        `   Ended : ${new Date(r.endedAt ?? r.startedAt).toString()}`,
+      ];
+      return lines.join("\n");
+    },
+    async commandLine(job, kind) {
+      return commandLine(job, kind);
+    },
+    async pickFolder() {
+      return window.prompt("Folder path (mock picker):", "D:\\Data") || null;
+    },
+    async validatePath(path) {
+      const isUnc = path.startsWith("\\\\");
+      const ok = /^([a-zA-Z]:\\|\\\\[^\\]+\\[^\\]+)/.test(path);
+      return { exists: ok, isUnc, message: ok ? undefined : "Not a drive or UNC path" };
+    },
+    onProgress(cb): Unsubscribe {
+      progressSubs.add(cb);
+      return () => progressSubs.delete(cb);
+    },
+    onFinished(cb): Unsubscribe {
+      finishedSubs.add(cb);
+      return () => finishedSubs.delete(cb);
+    },
+  };
+  return backend;
+}
+
+function mkItem(i: number, c: number, path: string, ds: Dataset): ActionItem {
+  const cls = CLS_ORDER[c];
+  return {
+    cls,
+    path,
+    size: ds.size[i],
+    error: cls === "failed" ? [32, 5, 1920][i % 3] : null,
+    message: cls === "failed" ? ["The process cannot access the file because it is being used by another process.", "Access is denied.", "The file cannot be accessed by the system."][i % 3] : null,
+  };
+}

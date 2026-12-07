@@ -1,0 +1,6 @@
+# Captured robocopy output: keep byte-exact (CR/LF and UTF-16 matter to the parser tests)
+src-tauri/tests/fixtures/** -text
+*.jpg binary
+*.png binary
+*.ico binary
+*.icns binary

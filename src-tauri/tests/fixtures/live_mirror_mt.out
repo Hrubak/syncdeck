@@ -1,0 +1,86 @@
+ÿþ
+	*EXTRA Dir        -1	C:\SyncTest\dst\ExtraDir\
+	  *EXTRA File 		    3072	C:\SyncTest\dst\ExtraDir\only_in_dst.txt
+	*EXTRA Dir        -1	C:\SyncTest\dst\ExtraDir\Nested\
+	  *EXTRA File 		    3072	C:\SyncTest\dst\ExtraDir\Nested\only_in_dst2.txt
+	*EXTRA Dir        -1	C:\SyncTest\dst\ExtraDirEmpty\
+	    New File  		1572864000	C:\SyncTest\src\Large\big_b_1.5GB.bin
+	  *EXTRA File 		   20480	C:\SyncTest\dst\Projects\2023\Delta Hall\Docs\extra_in_dst2.docx
+	  *EXTRA File 		   20480	C:\SyncTest\dst\Projects\2024\ACME Tower\CAD\extra_in_dst.dwg
+	  *EXTRA File 		    2048	C:\SyncTest\dst\Projects\2024\ACME Tower\CAD\extra_in_dst.tmp
+	  *EXTRA File 		    1024	C:\SyncTest\dst\Projects\2024\Beta Plaza\.git\extra_git_file
+	  *EXTRA File 		    5120	C:\SyncTest\dst\Projects\2024\Gamma Bridge\PDF\extra cesky soubor.pdf 17%   50%   76%  100%  
+	    Changed   		314572800	C:\SyncTest\src\Large\medium_300MB.bin100%  
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\Pr¡lis zlutoucky kun.txt100%  
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\rocket ?? launch.txt100%  
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\Smith & Sons report (final) v2.txt100%  
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\?????.txt100%  
+	    Newer     		  940459	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0016.dwg100%  
+	    Newer     		  239989	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0046.dwg100%  
+	    Newer     		    8514	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0076.dwg100%  
+	    Newer     		    1827	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0106.dwg100%  
+	    Newer     		 1647601	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0136.dwg100%  
+	    Newer     		  227059	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0166.dwg100%  
+	    Newer     		  540517	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0196.dwg100%  
+	    Newer     		  680880	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0226.dwg100%  
+	    Newer     		   12100	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0256.dwg100%  
+	    Newer     		  509063	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0286.dwg100%  
+	    Newer     		  564085	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0316.dwg100%  
+	    Newer     		  396438	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0346.dwg100%  
+	    Newer     		 1059728	C:\SyncTest\src\Projects\2023\Delta Hall\CAD\file_0376.dwg100%  
+	    Older     		 1333221	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0019.jpg100%  
+	    Older     		 1334162	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0049.jpg100%  
+	    Older     		  415555	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0079.jpg100%  
+	    Older     		 1317493	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0109.jpg100%  
+	    Changed   		 1296188	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0139.jpg100%  
+	    Changed   		    8126	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0169.jpg100%  
+	    Changed   		 1901160	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0199.jpg100%  
+	    Changed   		  523246	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0229.jpg100%  
+	    Changed   		 2000136	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0259.jpg100%  
+	    Changed   		  843155	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0289.jpg100%  
+	    Changed   		    2979	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0319.jpg100%  
+	    Changed   		 1219153	C:\SyncTest\src\Projects\2023\Delta Hall\Images\file_0349.jpg100%  
+	    New File  		   71680	C:\SyncTest\src\Projects\2024\ACME Tower\Revit\new_only_in_src2.dat100%  
+	    Newer     		  567155	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0018.docx100%  
+	    Newer     		  793011	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0048.docx100%  
+	    Older     		 1151432	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0078.docx100%  
+	    Older     		  173936	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0108.docx100%  
+	    Older     		   16461	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0138.docx100%  
+	    Older     		 1602205	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0168.docx100%  
+	    Older     		  432552	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0198.docx100%  
+	    Older     		  813135	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0228.docx100%  
+	    Older     		 1315614	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0258.docx100%  
+	    Older     		 1546969	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0288.docx100%  
+	    Older     		  137095	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0318.docx100%  
+	    Older     		  217803	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0348.docx100%  
+	    Older     		   13058	C:\SyncTest\src\Projects\2023\Delta Hall\Docs\file_0378.docx100%  
+	    New File  		 5242880	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\locked_open.dwg
+2026/12/07 12:39:26 ERROR 32 (0x00000020) Copying File C:\SyncTest\src\Projects\2024\ACME Tower\CAD\locked_open.dwg
+The process cannot access the file because it is being used by another process.
+
+	    New File  		   51200	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\new_only_in_src.dat100%  
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\Slozka cesk \Uprava  c.docx100%  
+	    New File  		    4096	C:\SyncTest\src\Unicode_new\???????\????.txt100%  
+	    New File  		   30720	C:\SyncTest\src\Projects\2025\New Project\Revit\a.rvt100%  
+	    New File  		   30720	C:\SyncTest\src\Projects\2025\New Project\CAD\b.dwg100%  
+	    New File  		    8192	C:\SyncTest\src\LongPathNew\very_long_directory_name_segment_for_path_length_testing_1\very_long_directory_name_segment_for_path_length_testing_2\very_long_directory_name_segment_for_path_length_testing_3\very_long_directory_name_segment_for_path_length_testing_4\very_long_directory_name_segment_for_path_length_testing_5\long_file_new.txt100%  Waiting 1 seconds...
+	    New File  		 5242880	C:\SyncTest\src\Projects\2024\ACME Tower\CAD\locked_open.dwg
+2026/12/07 12:39:27 ERROR 32 (0x00000020) Copying File C:\SyncTest\src\Projects\2024\ACME Tower\CAD\locked_open.dwg
+The process cannot access the file because it is being used by another process.
+
+ERROR: RETRY LIMIT EXCEEDED.
+
+
+------------------------------------------------------------------------------
+
+                Total     Copied    Skipped  Mismatch    FAILED    Extras
+    Dirs :         67         67         55         0         0         3
+   Files :        434         51        382         0         1         7
+   Bytes : 3762159009 1915457148 1841458981         0   5242880     55296
+   Times :    0:00:03    0:00:00                        0:00:00   0:00:01
+
+
+   Speed :            2,164,358,359 Bytes/sec.
+   Speed :              123,845.578 MegaBytes/min.
+   Ended : Monday, December 7, 2026 12:39:27 PM
+

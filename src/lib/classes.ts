@@ -1,0 +1,22 @@
+import type { ActionClass } from "./types";
+
+export interface ClassMeta {
+  label: string;
+  short: string;
+  color: string;
+  description: string;
+}
+
+/** Fixed order and colors per action class; color follows the class, never its rank. */
+export const CLASS_META: Record<ActionClass, ClassMeta> = {
+  new: { label: "New", short: "NEW", color: "var(--c-new)", description: "Exists only in source" },
+  newer: { label: "Newer", short: "NEWER", color: "var(--c-newer)", description: "Source is newer than destination" },
+  changed: { label: "Changed", short: "CHG", color: "var(--c-changed)", description: "Same timestamp, different size" },
+  older: { label: "Older", short: "OLDER", color: "var(--c-older)", description: "Source is older than destination (overwritten)" },
+  extra: { label: "Extra", short: "EXTRA", color: "var(--c-extra)", description: "Only in destination (deleted by mirror)" },
+  failed: { label: "Failed", short: "FAIL", color: "var(--s-crit)", description: "Could not be copied" },
+  newDir: { label: "New dir", short: "DIR+", color: "var(--c-new)", description: "Directory created" },
+  extraDir: { label: "Extra dir", short: "DIR-", color: "var(--c-extra)", description: "Directory only in destination" },
+};
+
+export const CHART_CLASSES: ActionClass[] = ["new", "newer", "changed", "older", "extra"];

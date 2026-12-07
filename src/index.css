@@ -1,0 +1,206 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ---------- Design tokens ---------- */
+:root {
+  color-scheme: light;
+  --bg: #f4f5f7;
+  --surface: #ffffff;
+  --surface-2: #f8f9fb;
+  --surface-3: #eef0f3;
+  --border: #e2e5ea;
+  --border-strong: #cfd4db;
+  --text: #16181d;
+  --text-2: #5b6270;
+  --text-3: #8a91a0;
+  --accent: #2370cd;
+  --accent-soft: #e3eefc;
+  --grid: #e9ebef;
+
+  /* action classes: categorical slots in fixed order (dataviz reference palette, light) */
+  --c-new: #257de0;
+  --c-newer: #00b894;
+  --c-changed: #6a4ce2;
+  --c-older: #ee7fac;
+  --c-extra: #f47230;
+  --c-same: #b4bac4;
+
+  /* status (reserved, always paired with icon + label) */
+  --s-good: #0aac23;
+  --s-good-text: #006c10;
+  --s-warn: #fbb315;
+  --s-warn-text: #8a5a00;
+  --s-serious: #f18a59;
+  --s-crit: #dc3c3d;
+  --s-run: #2370cd;
+
+  --shadow: 0 1px 2px rgba(16, 24, 40, 0.05), 0 1px 3px rgba(16, 24, 40, 0.06);
+}
+
+.dark {
+  color-scheme: dark;
+  --bg: #0d0f13;
+  --surface: #15181e;
+  --surface-2: #1a1e25;
+  --surface-3: #222731;
+  --border: #262b35;
+  --border-strong: #343a46;
+  --text: #e8eaee;
+  --text-2: #9aa1ae;
+  --text-3: #6b7280;
+  --accent: #338ced;
+  --accent-soft: #15253b;
+  --grid: #222731;
+
+  --c-new: #338ced;
+  --c-newer: #00a888;
+  --c-changed: #9887ef;
+  --c-older: #e24d8b;
+  --c-extra: #e76624;
+  --c-same: #4a515e;
+
+  --s-good: #0aac23;
+  --s-good-text: #3fd157;
+  --s-warn: #fbb315;
+  --s-warn-text: #fbb315;
+  --s-serious: #f18a59;
+  --s-crit: #eb6263;
+  --s-run: #338ced;
+
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--border);
+  --color-line-strong: var(--border-strong);
+  --color-fg: var(--text);
+  --color-fg-2: var(--text-2);
+  --color-fg-3: var(--text-3);
+  --color-accent: var(--accent);
+  --color-accent-soft: var(--accent-soft);
+  --color-good: var(--s-good);
+  --color-good-text: var(--s-good-text);
+  --color-warn: var(--s-warn);
+  --color-warn-text: var(--s-warn-text);
+  --color-crit: var(--s-crit);
+  --color-run: var(--s-run);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+input,
+textarea,
+.selectable {
+  user-select: text;
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--shadow);
+}
+
+/* scrollbars */
+::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--border-strong);
+  border-radius: 8px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* subtle motion */
+@keyframes fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.animate-in {
+  animation: fade-up 220ms ease-out both;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse-dot {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+
+@keyframes stripes {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 24px 0;
+  }
+}
+.bar-active {
+  background-image: linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.16) 25%,
+    transparent 25%,
+    transparent 50%,
+    rgba(255, 255, 255, 0.16) 50%,
+    rgba(255, 255, 255, 0.16) 75%,
+    transparent 75%,
+    transparent
+  );
+  background-size: 24px 24px;
+  animation: stripes 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-in,
+  .pulse-dot,
+  .bar-active {
+    animation: none;
+  }
+}
+
+.recharts-wrapper,
+.recharts-surface {
+  outline: none;
+}

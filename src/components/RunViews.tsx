@@ -33,9 +33,10 @@ export function DeltaKpis({ run }: { run: RunSummary }) {
       <div className="mt-3 flex items-start gap-2 rounded-md border border-[color-mix(in_srgb,var(--s-warn)_45%,transparent)] bg-[color-mix(in_srgb,var(--s-warn)_8%,transparent)] px-3 py-2 text-[12px] text-fg-2">
         <AlertTriangle size={14} className="shrink-0 mt-px text-warn" />
         <span>
-          <b className="font-medium text-fg">{fmtCount(mod.files)} files ({fmtBytes(mod.bytes)}) are "Modified"</b>: same size and timestamp in both trees, only the NTFS change time differs. This robocopy {isPreview ? "will copy" : "copied"} them
-          anyway. That is common when the source is a NAS or the destination was restored or copied by another tool, and the files are usually identical. Newer Windows
-          builds skip them unless /IM is set.
+          <b className="font-medium text-fg">{fmtCount(mod.files)} files ({fmtBytes(mod.bytes)}) are "Modified"</b>: same size and timestamp in both trees, only the change time differs. Robocopy compares change times when the job copies NTFS permissions or
+          owner (/COPY:…S or …O), and {isPreview ? "will copy" : "copied"} these files in full. A NAS source (such as a Synology) never reports the same change time as
+          the Windows copy, so the files are usually identical. If permissions are managed on the destination, turn off "Copy NTFS permissions &amp; owner" in the
+          job to skip them.
         </span>
       </div>
     )}

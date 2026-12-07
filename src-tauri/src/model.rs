@@ -48,7 +48,7 @@ pub enum ActionClass {
     NewDir = 6,
     ExtraDir = 7,
     /// Same size and timestamp, different NTFS change time (robocopy "Modified").
-    /// Older robocopy builds copy these by default; Windows 11 lists them only with /IM.
+    /// Compared only with /COPY:...S or ...O (security/owner) or /IM; then copied in full.
     Modified = 8,
 }
 

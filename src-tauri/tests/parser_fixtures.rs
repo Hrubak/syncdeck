@@ -274,9 +274,9 @@ fn folder_headers_sum_to_summary_totals() {
     }
 }
 
-/// Older robocopy builds (Server 2019) list "Modified" files: same size and timestamp,
-/// different change time. They are copied by default there and counted as Copied, so the
-/// parser must classify them, or the delta misses most of the transfer.
+/// With /COPY:...S or ...O robocopy lists "Modified" files: same size and timestamp,
+/// different change time (seen on Server 2019, Synology source). They are copied and
+/// counted as Copied, so the parser must classify them, or the delta misses most of the transfer.
 #[test]
 fn modified_label_from_server_2019() {
     let text = [

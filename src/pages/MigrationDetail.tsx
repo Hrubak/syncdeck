@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Circle, Pencil, Play, ShieldCheck, Trash2,
 import { api } from "../api";
 import { useApp } from "../store/app";
 import { PageHeader } from "../components/PageHeader";
+import { PermissionsCard } from "../components/PermissionsCard";
 import { PrereqCard } from "../components/PrereqCard";
 import { Button, Card, PathText, ProgressBar, StatusBadge } from "../components/ui";
 import { checklist, MS_PRESEED_COMMAND, seedJobWarnings } from "../lib/migration";
@@ -103,6 +104,8 @@ export default function MigrationDetail() {
             <dd className="min-w-0">{m.namespacePath ? <PathText path={m.namespacePath} /> : <span className="text-fg-3">not set</span>}</dd>
           </dl>
         </Card>
+
+        <PermissionsCard migrationId={m.id} />
 
         <Card title="Cutover checklist">
           <ol className="space-y-2.5">

@@ -19,6 +19,13 @@ All notable changes to Syncdeck are recorded here. The format follows
     entries (SACLs) are not copied.
   - **Prerequisites** check for the DFSR, DFSN and GroupPolicy PowerShell modules (RSAT). Shows
     the install command for what is missing; never installs anything.
+  - **Permissions** report on a migration (read-only): the source share's name, local path and
+    share permissions, and the NTFS permissions on the source folder, optionally with the
+    first-level subfolders whose permissions differ from what they inherit. AD groups are marked
+    as the principals to grant access to; individual users, computer accounts, accounts local to
+    the old server and orphaned SIDs are called out. Shows each principal's rights (Full Control,
+    Modify, Read & Execute, ...) and where they apply. An unreachable server or share shows a
+    clear error instead of failing the page.
   - See [File server migrations](docs/migration.md).
 
 ## [0.5.0] - 2026-12-08

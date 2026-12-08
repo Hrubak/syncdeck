@@ -68,6 +68,62 @@ behind. The seed still runs. If a share uses auditing on files or folders, DFSR 
 items as different and replicate them again after the seed. A perfect pre-seed for such shares
 needs a later change to the copy engine. Shares without auditing entries are not affected.
 
+## Permissions report
+
+The **Permissions** card reads the source share and its NTFS permissions so you can plan the
+share and groups on the new server. It is read-only: nothing is changed on either server.
+Click **Scan permissions**; tick **Include first-level subfolders** to also check the folders
+directly under the share (up to 500).
+
+It shows:
+
+- **Share**: the share name, its local path on the old server, its description, and the share
+  permissions (Full Control, Change, Read).
+- **NTFS permissions** on the source folder: owner, whether inheritance is disabled, and every
+  access rule with its rights (Full Control, Modify, Read & Execute, Read, Write, ...), Allow or
+  Deny, where it applies (this folder, subfolders and files, ...), and whether it is inherited.
+- **First-level subfolders** (optional): only the subfolders whose permissions differ from what
+  they inherit, with their explicit rules. Folders that just inherit are counted, not listed.
+
+Every principal gets a type:
+
+| Type | Meaning |
+|---|---|
+| **AD group** | A domain group. Grant access through these. |
+| **User** | An individual domain user. Called out: better granted through a group. |
+| **Computer** | A computer account in AD. Called out. |
+| **Local group / Local user** | An account local to the old server. Called out: its SID does not exist on the new server, so these rules break after the move. |
+| **Orphaned SID** | The account no longer exists (deleted, or from a retired domain). Called out: usually safe to clean up. |
+| **Unknown type** | The name resolved but AD could not be asked (this server is not domain-joined or no DC answered). Called out. |
+| **Built-in / System** | `BUILTIN\Administrators`, `SYSTEM`, `CREATOR OWNER`, `Everyone`: the same on every server. Shown, not called out. |
+
+A summary at the top counts AD groups and lists every called-out principal.
+
+### What it needs
+
+- The share definition and share permissions are read with `Get-SmbShare` /
+  `Get-SmbShareAccess` over a CIM session (WinRM, falling back to DCOM) to the old server, as
+  the account Syncdeck runs as. That account must be an administrator on the old server. Servers
+  without the SMB share CIM class (2008 R2) are read through `Win32_Share`. A saved network
+  credential is **not** used for this part.
+- The NTFS permissions are read over the UNC path with `Get-Acl`. A saved network credential for
+  the share is used here.
+- AD group/user types come from an LDAP lookup by SID, so this server must be domain-joined.
+  Accounts local to the old server are looked up over the same CIM session.
+
+### When something can't be read
+
+Each part fails on its own with a message on the card; the rest still shows.
+
+- **Server does not answer on SMB (TCP 445)**: name, DNS or firewall. Both parts fail within a
+  few seconds.
+- **No WinRM or DCOM access**: the share part fails; the NTFS part still runs. Enable WinRM on
+  the old server (`Enable-PSRemoting`) or run Syncdeck as an administrator of it. Without this,
+  accounts local to the old server show as orphaned SIDs.
+- **Share not found**: the share name in the source UNC path doesn't exist on that server.
+- **Folder not reachable or access denied**: check the path and your rights, or add a network
+  credential.
+
 ## Cutover checklist
 
 | Step | How it is checked |
@@ -83,6 +139,6 @@ Deleting a migration only removes the migration record. The seed job and its his
 
 ## Coming later
 
-Read-only reports first, then writes with preview and rollback: share and NTFS permission
-report, DFSR health and backlog, namespace targets, GPO drive-map report, and finally
-recreating the share, applying permissions and switching namespace targets.
+Read-only reports first, then writes with preview and rollback: DFSR health and backlog,
+namespace targets, GPO drive-map report, and finally recreating the share, applying permissions
+and switching namespace targets.

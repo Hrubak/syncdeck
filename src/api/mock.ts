@@ -1,5 +1,5 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { Migration, PrereqReport, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { AclEntry, Migration, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import { seedJobDraft } from "../lib/migration";
 import { shareRoot } from "../lib/smb";
 import {
@@ -675,6 +675,12 @@ export function createMockBackend(): Backend {
       migSave(list.map((x) => (x.id === m.id ? next : x)));
       return next;
     },
+    async migrationPermissions(migrationId, includeSubfolders) {
+      const m = migLoad().find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      await new Promise((r) => setTimeout(r, 900));
+      return mockPermissions(m.sourceShare, includeSubfolders);
+    },
     async migrationPrereqs(): Promise<PrereqReport> {
       await new Promise((r) => setTimeout(r, 600));
       return {
@@ -784,6 +790,68 @@ function spChildren(st: SpMockState, folderId: string, webUrl: string): SpNode[]
     spSave(st);
   }
   return st.folders[folderId];
+}
+
+/** Demo permission report. A source server named "offline…" shows the unreachable case. */
+function mockPermissions(sourceShare: string, includeSubfolders: boolean): PermissionReport {
+  const [server = "fs01", shareName = "Projects"] = sourceShare.replace(/^\\+/, "").split("\\");
+  const base = { server, shareName, shareAccess: [], subfolders: [], subfoldersScanned: 0, subfoldersTruncated: false, includeSubfolders, scannedAt: new Date().toISOString() };
+  if (server.toLowerCase().startsWith("offline")) {
+    return {
+      ...base,
+      shareError: `Could not read the share definition from ${server}: The WinRM client cannot process the request. (demo)`,
+      folderError: `The source folder ${sourceShare} is not reachable or you have no access to it.`,
+    };
+  }
+  const P = (name: string | null, kind: Principal["kind"], sid: string): Principal => ({ name, kind, sid });
+  const dom = "S-1-5-21-3623811015-3361044348-30300820";
+  const rw = P("CORP\\Projects-RW", "domainGroup", `${dom}-1105`);
+  const ro = P("CORP\\Projects-RO", "domainGroup", `${dom}-1106`);
+  const mgr = P("CORP\\Projects-Managers", "domainGroup", `${dom}-1107`);
+  const admins = P("BUILTIN\\Administrators", "builtin", "S-1-5-32-544");
+  const system = P("NT AUTHORITY\\SYSTEM", "wellKnown", "S-1-5-18");
+  const creator = P("CREATOR OWNER", "wellKnown", "S-1-3-0");
+  const user = P("CORP\\jsmith", "domainUser", `${dom}-2231`);
+  const local = P(`${server.toUpperCase()}\\Scanners`, "localGroup", "S-1-5-21-1004336348-1177238915-682003330-1009");
+  const orphan = P(null, "orphaned", `${dom}-1874`);
+  const e = (principal: Principal, rights: string, opts: Partial<AclEntry> = {}): AclEntry => ({
+    principal, allow: true, rights, mask: 0, inherited: false, inheritanceFlags: 3, propagationFlags: 0, appliesTo: "This folder, subfolders and files", ...opts,
+  });
+  const subs: PermissionReport["subfolders"] = includeSubfolders
+    ? [
+        { path: `${sourceShare}\\HR`, protected: true, owner: admins, entries: [e(admins, "Full Control"), e(system, "Full Control"), e(mgr, "Modify"), e(user, "Modify")] },
+        { path: `${sourceShare}\\Scans`, protected: false, owner: admins, entries: [e(local, "Modify")] },
+        { path: `${sourceShare}\\Archive`, protected: false, owner: admins, entries: [e(rw, "Write", { allow: false, appliesTo: "This folder, subfolders and files" })] },
+      ]
+    : [];
+  return {
+    ...base,
+    share: { name: shareName, path: `D:\\Shares\\${shareName}`, description: "Project files (demo)" },
+    shareMethod: "Get-SmbShare",
+    shareAccess: [
+      { principal: P("Everyone", "wellKnown", "S-1-1-0"), allow: true, right: "Full Control" },
+      { principal: rw, allow: true, right: "Change" },
+      { principal: user, allow: true, right: "Read" },
+    ],
+    folder: {
+      path: sourceShare,
+      protected: true,
+      owner: admins,
+      entries: [
+        e(admins, "Full Control"),
+        e(system, "Full Control"),
+        e(creator, "Full Control", { appliesTo: "Subfolders and files only", propagationFlags: 2 }),
+        e(rw, "Modify"),
+        e(ro, "Read & Execute"),
+        e(mgr, "Modify"),
+        e(user, "Modify"),
+        e(local, "Read & Execute", { appliesTo: "This folder and subfolders", inheritanceFlags: 1 }),
+        e(orphan, "Modify"),
+      ],
+    },
+    subfolders: subs,
+    subfoldersScanned: includeSubfolders ? 14 : 0,
+  };
 }
 
 const MIG_KEY = "syncdeck.mock.migrations.v1";

@@ -13,6 +13,7 @@ pub mod items;
 pub mod model;
 pub mod runs;
 pub mod scheduler;
+pub mod smb;
 pub mod sp_commands;
 pub mod store;
 pub mod tray;

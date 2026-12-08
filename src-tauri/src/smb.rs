@@ -74,8 +74,16 @@ pub trait Connector: Send + Sync {
     /// The share opens as the current user, without Syncdeck connecting.
     fn reachable(&self, root: &str) -> bool;
     fn connect(&self, root: &str, user: &str, pass: &str) -> Result<(), u32>;
-    fn disconnect(&self, root: &str);
+    fn disconnect(&self, root: &str) -> Result<(), u32>;
 }
+
+/// ERROR_OPEN_FILES: a just-cancelled copy may still have handles open for a moment.
+const ERROR_OPEN_FILES: u32 = 2401;
+const DISCONNECT_TRIES: usize = 5;
+#[cfg(not(test))]
+const DISCONNECT_WAIT: std::time::Duration = std::time::Duration::from_millis(400);
+#[cfg(test)]
+const DISCONNECT_WAIT: std::time::Duration = std::time::Duration::from_millis(1);
 
 /// Ref-counted connections Syncdeck holds, per share root.
 ///
@@ -98,6 +106,12 @@ pub struct Guard<C: Connector> {
 impl<C: Connector> Registry<C> {
     pub fn new(connector: C) -> Arc<Self> {
         Arc::new(Registry { connector, held: Mutex::new(HashMap::new()), slots: Mutex::new(HashMap::new()) })
+    }
+
+    /// For the share containing `path`: `Some(opened_by_syncdeck)` while a run or check holds it.
+    pub fn holds(&self, path: &str) -> Option<bool> {
+        let root = share_root(path)?;
+        self.held.lock().get(&root).map(|e| e.1)
     }
 
     fn slot(&self, root: &str) -> Arc<Mutex<()>> {
@@ -158,7 +172,16 @@ impl<C: Connector> Drop for Guard<C> {
             held.remove(&self.root);
             drop(held);
             if created {
-                self.reg.connector.disconnect(&self.root);
+                for attempt in 1..=DISCONNECT_TRIES {
+                    match self.reg.connector.disconnect(&self.root) {
+                        Err(ERROR_OPEN_FILES) if attempt < DISCONNECT_TRIES => std::thread::sleep(DISCONNECT_WAIT),
+                        Err(rc) => {
+                            log::warn!("Closing SMB connection to {} failed: Windows error {rc}", self.root);
+                            break;
+                        }
+                        Ok(()) => break,
+                    }
+                }
             }
         }
     }
@@ -200,17 +223,21 @@ impl Connector for WNetConnector {
     }
 
     #[cfg(windows)]
-    fn disconnect(&self, root: &str) {
+    fn disconnect(&self, root: &str) -> Result<(), u32> {
         use windows_sys::Win32::NetworkManagement::WNet::WNetCancelConnection2W;
         let r: Vec<u16> = root.encode_utf16().chain(std::iter::once(0)).collect();
         let rc = unsafe { WNetCancelConnection2W(r.as_ptr(), 0, 0) };
-        if rc != 0 {
-            log::warn!("Closing SMB connection to {root} failed: Windows error {rc}");
+        if rc == 0 {
+            Ok(())
+        } else {
+            Err(rc)
         }
     }
 
     #[cfg(not(windows))]
-    fn disconnect(&self, _: &str) {}
+    fn disconnect(&self, _: &str) -> Result<(), u32> {
+        Ok(())
+    }
 }
 
 /// The app-wide registry.
@@ -233,6 +260,8 @@ mod tests {
         /// Roots connected through this fake: like Windows, a session makes every share
         /// on that server reachable.
         live: Mutex<Vec<String>>,
+        /// Disconnect attempts that fail with 2401 (files still open) before one succeeds.
+        busy: AtomicUsize,
     }
     impl Connector for Fake {
         fn reachable(&self, root: &str) -> bool {
@@ -247,9 +276,14 @@ mod tests {
             self.live.lock().push(root.to_string());
             Ok(())
         }
-        fn disconnect(&self, root: &str) {
+        fn disconnect(&self, root: &str) -> Result<(), u32> {
             self.disconnects.fetch_add(1, Ordering::SeqCst);
+            if self.busy.load(Ordering::SeqCst) > 0 {
+                self.busy.fetch_sub(1, Ordering::SeqCst);
+                return Err(2401);
+            }
             self.live.lock().retain(|r| r != root);
+            Ok(())
         }
     }
 
@@ -282,6 +316,57 @@ mod tests {
         drop(ga);
         drop(gb);
         assert_eq!(r.connector.disconnects.load(Ordering::SeqCst), 2);
+    }
+
+    /// Live check against a real share. Opt-in, never in CI:
+    /// `$env:SYNCDECK_SMB_TEST_ROOT='\\nas\share'; $env:SYNCDECK_SMB_TEST_USER='NAS\user';
+    /// $env:SYNCDECK_SMB_TEST_PASS=...; cargo test --lib live_share -- --ignored --nocapture`
+    /// If the share already opens as you, it checks that Syncdeck leaves your session alone
+    /// (no password needed); otherwise it connects with USER/PASS and disconnects again.
+    #[test]
+    #[ignore]
+    fn live_share() {
+        let Ok(root) = std::env::var("SYNCDECK_SMB_TEST_ROOT") else { return eprintln!("SYNCDECK_SMB_TEST_ROOT not set") };
+        let user = std::env::var("SYNCDECK_SMB_TEST_USER").unwrap_or_else(|_| "unused".into());
+        let creds = vec![c("live", &share_root(&root).expect("UNC share"), &user)];
+        let r = Registry::new(WNetConnector);
+        let before = WNetConnector.reachable(&creds[0].root);
+        eprintln!("{} reachable before: {before}", creds[0].root);
+        let g = r.acquire(&creds, &[root.as_str()], |_| std::env::var("SYNCDECK_SMB_TEST_PASS").ok()).expect("acquire");
+        assert!(WNetConnector.reachable(&creds[0].root), "share should open while held");
+        assert_eq!(r.holds(&root), Some(!before), "Syncdeck connects only when the share wasn't already reachable");
+        drop(g);
+        assert_eq!(r.holds(&root), None);
+        if before {
+            assert!(WNetConnector.reachable(&creds[0].root), "your own session must survive");
+        }
+        eprintln!("ok: {}", if before { "already reachable, left alone" } else { "connected and released" });
+    }
+
+    #[test]
+    fn input_debug_redacts_password() {
+        let i = crate::model::SmbCredentialInput { id: None, root: r"\\nas\share".into(), username: "u".into(), password: Some("s3cret-value".into()) };
+        let d = format!("{i:?}");
+        assert!(!d.contains("s3cret-value"), "{d}");
+        assert!(d.contains("u"));
+    }
+
+    #[test]
+    fn disconnect_retries_while_files_open() {
+        let r = Registry::new(Fake { busy: AtomicUsize::new(2), ..Default::default() });
+        drop(r.acquire(&cred(), &[P], pw).unwrap());
+        assert_eq!(r.connector.disconnects.load(Ordering::SeqCst), 3);
+        assert!(r.connector.live.lock().is_empty());
+    }
+
+    #[test]
+    fn holds_reports_running_connection() {
+        let r = Registry::new(Fake::default());
+        assert_eq!(r.holds(r"\\nas\share"), None);
+        let g = r.acquire(&cred(), &[P], pw).unwrap();
+        assert_eq!(r.holds(r"\\NAS\Share\x"), Some(true));
+        drop(g);
+        assert_eq!(r.holds(r"\\nas\share"), None);
     }
 
     #[test]

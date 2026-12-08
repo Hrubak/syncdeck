@@ -98,6 +98,7 @@ These were captured from the app running the real robocopy engine. The job copie
 - **The first SharePoint preview reads the whole library**, not only the target folder (Graph delta works on the library root). Later previews read only the changes.
 - **Junctions and symbolic links in a SharePoint job's source are not followed.**
 - **Verification can read the destination from cache.** Right after a copy, Windows or the SMB client may still hold the destination's data in memory, so verification proves the right bytes were written, not that the disk or NAS stored them. Files already in sync are never verified. See [Verify after copy](docs/verification.md#caveat-the-destination-read-can-come-from-cache).
+- **Network credentials aren't used for shares that already open as you**, including guest-readable NAS shares. Turn off guest access on a share that needs the saved account. See [Network credentials](docs/smb-credentials.md).
 - **Schedules run only while Syncdeck is running**, either with the window open or in the tray. Syncdeck doesn't start with Windows, so after a sign-out or reboot it has to be started again. Daily runs missed while it wasn't running, or while schedules were paused, are not caught up. An overdue interval job runs shortly after the app starts or schedules resume.
 
 ---

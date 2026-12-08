@@ -27,8 +27,15 @@ DOMAIN\user** under the path.
   job's share(s) with the saved credential. It doesn't map a drive letter.
 - **If the share already opens as you** (domain access, or your own `net use`), Syncdeck doesn't
   connect, and it never closes that session.
+- **Guest access counts as "already opens".** If a NAS share allows guest or anonymous access,
+  Syncdeck sees it as reachable and doesn't sign in with the saved credential, so writes can
+  fail with access denied. Turn off guest access on that share (Synology: Control Panel → User
+  & Group → Guest disabled, or no guest permission on the shared folder).
 - Connections Syncdeck opened are closed when the last run using that share ends, including
-  failed and cancelled runs. Two jobs on the same share at once share one connection.
+  failed and cancelled runs. Two jobs on the same share at once share one connection. If a
+  cancelled copy still has files open, Syncdeck retries the disconnect for about 2 seconds.
+- **Test** while a job is running on that share reports the running job's connection instead of
+  opening a new one.
 
 ## Errors
 

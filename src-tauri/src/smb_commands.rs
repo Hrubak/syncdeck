@@ -51,9 +51,9 @@ pub async fn smb_save(s: State<'_, AppState>, cred: SmbCredentialInput) -> R<Smb
         if let Some(m) = smb::server_conflict(&all, &root, &username, cred.id.as_deref()) {
             return Err(m);
         }
-        let id = match &cred.id {
-            Some(id) if all.iter().any(|c| &c.id == id) => id.clone(),
-            _ => format!("smb_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),
+        let (id, is_new) = match &cred.id {
+            Some(id) if all.iter().any(|c| &c.id == id) => (id.clone(), false),
+            _ => (format!("smb_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]), true),
         };
         if let Some(p) = cred.password.as_deref().filter(|p| !p.is_empty()) {
             credman::set(&smb::password_target(&id), p)?;
@@ -63,7 +63,13 @@ pub async fn smb_save(s: State<'_, AppState>, cred: SmbCredentialInput) -> R<Smb
             Some(c) => *c = saved.clone(),
             None => all.push(saved.clone()),
         }
-        store.save_smb_credentials(&all)?;
+        if let Err(e) = store.save_smb_credentials(&all) {
+            // Don't leave a password behind for an entry that was never saved.
+            if is_new {
+                credman::delete(&smb::password_target(&id));
+            }
+            return Err(e);
+        }
         Ok(with_flags(vec![saved]).remove(0))
     })
     .await
@@ -88,6 +94,11 @@ pub async fn smb_test(s: State<'_, AppState>, id: String) -> R<String> {
     blocking(move || {
         let all = store.smb_credentials();
         let c = all.iter().find(|c| c.id == id).ok_or("Credential not found")?.clone();
+        match smb::global().holds(&c.root) {
+            Some(true) => return Ok(format!("Connected to {} as {} (in use by a running job)", c.root, c.username)),
+            Some(false) => return Ok(format!("{} is in use by a running job and opens as the signed-in Windows user; the saved credential isn't needed right now.", c.root)),
+            None => {}
+        }
         if smb::WNetConnector.reachable(&c.root) {
             return Ok(format!("{} already opens as the signed-in Windows user; the saved credential isn't needed right now.", c.root));
         }

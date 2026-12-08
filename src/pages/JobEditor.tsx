@@ -7,7 +7,8 @@ import { api } from "../api";
 import { useApp } from "../store/app";
 import { PageHeader } from "../components/PageHeader";
 import { Button, Card, ChipInput, Field, inputCls, NumberInput, Segmented, Toggle } from "../components/ui";
-import { defaultDraft, type JobDraft, type SpTarget, type LogLevel, type ScheduleKind } from "../lib/types";
+import { findCredential } from "../lib/smb";
+import { defaultDraft, type SmbCredential, type JobDraft, type SpTarget, type LogLevel, type ScheduleKind } from "../lib/types";
 import { describeSchedule, nextRun } from "../lib/schedule";
 import { SYSTEM_FOLDERS } from "../lib/robocopyArgs";
 import { fmtDateTime, fmtRelative } from "../lib/format";
@@ -31,6 +32,10 @@ export default function JobEditor() {
   const [pathInfo, setPathInfo] = useState<Record<"source" | "destination", { exists: boolean; isUnc: boolean; message?: string } | null>>({ source: null, destination: null });
   const [copied, setCopied] = useState(false);
   const [spOpen, setSpOpen] = useState(false);
+  const [smbCreds, setSmbCreds] = useState<SmbCredential[]>([]);
+  useEffect(() => {
+    api.smbList().then(setSmbCreds, () => {});
+  }, []);
   const sp = !!draft.sharepoint;
 
   useEffect(() => {
@@ -139,7 +144,7 @@ export default function JobEditor() {
               <input className={inputCls} value={draft.name} placeholder="e.g. Projects → NAS migration" onChange={(e) => set("name", e.target.value)} autoFocus={!id} />
             </Field>
             <div className="grid grid-cols-[1fr_auto_1fr] items-start gap-3">
-              <PathField label="Source" value={draft.source} onChange={(v) => set("source", v)} onPick={() => pick("source")} info={pathInfo.source} error={(touched || draft.source) && errors.source} />
+              <PathField label="Source" value={draft.source} onChange={(v) => set("source", v)} onPick={() => pick("source")} info={pathInfo.source} cred={findCredential(smbCreds, draft.source)} error={(touched || draft.source) && errors.source} />
               <button
                 type="button"
                 disabled={sp}
@@ -158,6 +163,7 @@ export default function JobEditor() {
                   onChange={(v) => set("destination", v)}
                   onPick={() => pick("destination")}
                   info={pathInfo.destination}
+                  cred={findCredential(smbCreds, draft.destination)}
                   error={(touched || draft.destination) && errors.destination}
                   extra={
                     <Button variant="secondary" onClick={() => setSpOpen(true)} title="Choose a SharePoint folder" className="shrink-0 w-8 px-0">
@@ -409,7 +415,8 @@ function SharePointField({ target, onChange, onClear }: { target: SpTarget; onCh
   );
 }
 
-function PathField({ label, value, onChange, onPick, info, error, extra }: { label: string; value: string; onChange: (v: string) => void; onPick: () => void; info: { exists: boolean; isUnc: boolean; message?: string } | null; error?: string | false; extra?: ReactNode }) {
+function PathField({ label, value, onChange, onPick, info, error, extra, cred }: { label: string; value: string; onChange: (v: string) => void; onPick: () => void; info: { exists: boolean; isUnc: boolean; message?: string } | null; error?: string | false; extra?: ReactNode; cred?: SmbCredential }) {
+  const reach = info?.exists ? "Reachable" : label === "Destination" ? "Created if missing" : undefined;
   return (
     <Field
       label={
@@ -419,7 +426,7 @@ function PathField({ label, value, onChange, onPick, info, error, extra }: { lab
         </span>
       }
       error={error || undefined}
-      hint={info?.exists ? "Reachable" : label === "Destination" ? "Created if missing" : undefined}
+      hint={cred ? [`Using saved credential ${cred.username}`, reach].filter(Boolean).join(" · ") : reach}
     >
       <div className="flex gap-1.5">
         <input className={clsx(inputCls, "font-mono text-[12.5px]")} value={value} placeholder={label === "Source" ? "\\\\server\\share\\folder" : "E:\\Target"} onChange={(e) => onChange(e.target.value)} spellCheck={false} />

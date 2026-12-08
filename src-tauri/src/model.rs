@@ -198,6 +198,43 @@ pub struct SpProfile {
     pub has_credential: bool,
 }
 
+/// Saved credentials for one `\\server\share`. The password is not part of this struct:
+/// it lives in Windows Credential Manager (`smb::password_target`).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SmbCredential {
+    pub id: String,
+    /// Normalized, lower-case `\\server\share`.
+    pub root: String,
+    /// `DOMAIN\user`, `NAS\user` or `user@domain`.
+    pub username: String,
+    /// Derived on read: a password is stored.
+    #[serde(default)]
+    pub has_password: bool,
+}
+
+/// Add/edit form for an `SmbCredential`. `password` None or empty keeps the stored one.
+/// `Debug` is written by hand so the password can never end up in a log.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmbCredentialInput {
+    pub id: Option<String>,
+    pub root: String,
+    pub username: String,
+    pub password: Option<String>,
+}
+
+impl std::fmt::Debug for SmbCredentialInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SmbCredentialInput")
+            .field("id", &self.id)
+            .field("root", &self.root)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .finish()
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpNode {

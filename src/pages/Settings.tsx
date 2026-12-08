@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "../api";
 import { useApp } from "../store/app";
 import { PageHeader } from "../components/PageHeader";
+import { SmbCredentials } from "../components/SmbCredentials";
 import { Card, Toggle } from "../components/ui";
 import type { AppSettings } from "../lib/types";
 
@@ -45,6 +46,7 @@ export default function SettingsPage() {
           />
           {error && <div className="text-[12px] text-crit mt-2">{error}</div>}
         </Card>
+        <SmbCredentials />
       </div>
     </div>
   );

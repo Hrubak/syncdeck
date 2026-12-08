@@ -464,6 +464,11 @@ impl RunManager {
     }
 
     fn execute_phases(&self, job: &Job, kind: RunKind, state: &Arc<Mutex<RunState>>, cancel: &Arc<AtomicBool>) -> EngineOutcome {
+        // Saved SMB credentials for UNC source/destination: held until the run (incl. verify) ends.
+        let _smb = match crate::smb_commands::acquire(&self.store, &[&job.draft.source, &job.draft.destination]) {
+            Ok(g) => g,
+            Err(m) => return EngineOutcome { error: Some(m), ..Default::default() },
+        };
         let run_id = state.lock().run_id.clone();
         if kind == RunKind::Execute {
             // Plan totals for % and ETA: reuse a fresh preview, else scan first (/L).

@@ -44,7 +44,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
 ## User guide
 
 1. **New job.** Name it, pick the source folder, and pick the destination:
-   - a local or UNC folder with the folder button, or
+   - a local or UNC folder with the folder button (a share that needs another account: add it under **Settings → Network credentials** first, see [Network credentials](docs/smb-credentials.md)), or
    - a SharePoint folder with the cloud button: choose or add a connection, sign in, then site → library → folder. First time? Follow [SharePoint setup](docs/sharepoint-setup.md).
 2. **Mode.** *One-way copy* never deletes. *Mirror* also deletes what exists only in the destination (for SharePoint, into the site recycle bin).
 3. **Filters and options.** Exclude lock and temp files, folders, hidden and system files. The command card shows exactly what will run.
@@ -57,7 +57,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
    - To make closing the window quit instead, turn off **Settings → Run in background when window is closed**.
 7. **History** keeps every run's totals, speed curve, failed items and log.
 
-More: [SharePoint setup](docs/sharepoint-setup.md) · [Verify after copy](docs/verification.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
+More: [SharePoint setup](docs/sharepoint-setup.md) · [Network credentials](docs/smb-credentials.md) · [Verify after copy](docs/verification.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
 
 ## Tips
 
@@ -98,6 +98,7 @@ These were captured from the app running the real robocopy engine. The job copie
 - **The first SharePoint preview reads the whole library**, not only the target folder (Graph delta works on the library root). Later previews read only the changes.
 - **Junctions and symbolic links in a SharePoint job's source are not followed.**
 - **Verification can read the destination from cache.** Right after a copy, Windows or the SMB client may still hold the destination's data in memory, so verification proves the right bytes were written, not that the disk or NAS stored them. Files already in sync are never verified. See [Verify after copy](docs/verification.md#caveat-the-destination-read-can-come-from-cache).
+- **Network credentials aren't used for shares that already open as you**, including guest-readable NAS shares. Turn off guest access on a share that needs the saved account. See [Network credentials](docs/smb-credentials.md).
 - **Schedules run only while Syncdeck is running**, either with the window open or in the tray. Syncdeck doesn't start with Windows, so after a sign-out or reboot it has to be started again. Daily runs missed while it wasn't running, or while schedules were paused, are not caught up. An overdue interval job runs shortly after the app starts or schedules resume.
 
 ---

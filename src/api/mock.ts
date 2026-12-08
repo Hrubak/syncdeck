@@ -1,5 +1,6 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import { shareRoot } from "../lib/smb";
 import {
   emptyClassStats,
   emptyTotals,
@@ -636,6 +637,7 @@ export function createMockBackend(): Backend {
       return { exists: ok, isUnc, message: ok ? undefined : "Not a drive or UNC path" };
     },
     ...mockSharePoint(),
+    ...mockSmb(),
     async getSettings() {
       const raw = localStorage.getItem("syncdeck.mock.settings");
       return { runInBackground: true, ...(raw ? JSON.parse(raw) : {}) };
@@ -792,6 +794,35 @@ function mockSharePoint() {
       st.folders[node.id] = [];
       spSave(st);
       return spDelay(node);
+    },
+  };
+}
+
+let smbCreds: SmbCredential[] = [{ id: "smb_demo", root: "\\\\nas01\\archive", username: "NAS01\\syncsvc", hasPassword: true }];
+
+function mockSmb() {
+  return {
+    async smbList() {
+      return spDelay([...smbCreds], 60);
+    },
+    async smbSave(c: SmbCredentialInput) {
+      const root = shareRoot(c.root);
+      if (!root) throw new Error("Enter a share as \\\\server\\share");
+      if (!c.username.trim()) throw new Error("Username is required");
+      if (smbCreds.some((x) => x.root === root && x.id !== c.id)) throw new Error(`${root} already has a saved credential`);
+      const existing = smbCreds.find((x) => x.id === c.id);
+      const saved: SmbCredential = { id: existing?.id ?? uid("smb"), root, username: c.username.trim(), hasPassword: !!c.password || !!existing?.hasPassword };
+      smbCreds = existing ? smbCreds.map((x) => (x.id === saved.id ? saved : x)) : [...smbCreds, saved];
+      return spDelay(saved);
+    },
+    async smbDelete(id: string) {
+      smbCreds = smbCreds.filter((x) => x.id !== id);
+    },
+    async smbTest(id: string) {
+      const c = smbCreds.find((x) => x.id === id);
+      if (!c) throw new Error("Credential not found");
+      if (c.root.includes("bad")) throw new Error(`Wrong username or password for ${c.root}`);
+      return spDelay(`Connected to ${c.root} as ${c.username}`, 400);
     },
   };
 }

@@ -15,6 +15,12 @@
 Sign-in times out after 5 minutes. If the browser does not open, check the default browser
 setting in Windows.
 
+## Network share errors (1326, 53, 1219)
+
+See [Network credentials → Errors](smb-credentials.md#errors). The most common one is **1219**:
+you already have a session to that server under different credentials. Run `net use`, delete
+the session for that server (`net use \\server\share /delete`), and retry.
+
 ## Access denied (403)
 
 The account (or the app, for app-only) cannot write to the library. Check that:

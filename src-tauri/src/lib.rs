@@ -13,6 +13,8 @@ pub mod items;
 pub mod model;
 pub mod runs;
 pub mod scheduler;
+pub mod smb;
+pub mod smb_commands;
 pub mod sp_commands;
 pub mod store;
 pub mod tray;
@@ -215,7 +217,7 @@ fn set_schedules_paused(app: AppHandle, paused: bool) {
 }
 
 #[tauri::command]
-async fn validate_path(path: String) -> PathInfo {
+async fn validate_path(app: AppHandle, path: String) -> PathInfo {
     if path.trim().to_lowercase().starts_with("https://") {
         // SharePoint folders are checked by the picker and at run time.
         return PathInfo { exists: true, is_unc: false, message: None };
@@ -226,8 +228,17 @@ async fn validate_path(path: String) -> PathInfo {
         return PathInfo { exists: false, is_unc, message: Some("Empty path".into()) };
     }
     // Network paths can hang: check off the UI thread with a timeout.
+    let store = app.state::<AppState>().store.clone();
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        // Saved SMB credential for this share: connect for the duration of the check.
+        let _smb = match smb_commands::acquire(&store, &[p.as_str()]) {
+            Ok(g) => g,
+            Err(m) => {
+                let _ = tx.send(Err(std::io::Error::other(m)));
+                return;
+            }
+        };
         let _ = tx.send(std::fs::metadata(&p).map(|m| m.is_dir()));
     });
     match rx.recv_timeout(std::time::Duration::from_secs(4)) {
@@ -282,6 +293,10 @@ pub fn run() {
             save_settings,
             get_schedules_paused,
             set_schedules_paused,
+            smb_commands::smb_list,
+            smb_commands::smb_save,
+            smb_commands::smb_delete,
+            smb_commands::smb_test,
             sp_commands::sp_list_profiles,
             sp_commands::sp_save_profile,
             sp_commands::sp_delete_profile,

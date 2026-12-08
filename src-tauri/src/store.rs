@@ -8,7 +8,7 @@ use std::path::Path;
 use parking_lot::Mutex;
 use rusqlite::{config::DbConfig, params, Connection, OptionalExtension};
 
-use crate::model::{ActionClass, ActionItem, AppSettings, Job, RunKind, RunSummary};
+use crate::model::{ActionClass, ActionItem, AppSettings, Job, RunKind, RunSummary, SmbCredential};
 
 pub struct Store {
     conn: Mutex<Connection>,
@@ -120,6 +120,24 @@ impl Store {
         self.conn
             .lock()
             .execute("INSERT INTO settings(key,json) VALUES('app',?1) ON CONFLICT(key) DO UPDATE SET json=excluded.json", [json])
+            .map_err(e)?;
+        Ok(())
+    }
+
+    /// Saved SMB credentials (no passwords: those are in Credential Manager).
+    pub fn smb_credentials(&self) -> Vec<SmbCredential> {
+        let c = self.conn.lock();
+        let s: Option<String> = c.query_row("SELECT json FROM settings WHERE key='smb'", [], |r| r.get(0)).optional().ok().flatten();
+        s.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    pub fn save_smb_credentials(&self, v: &[SmbCredential]) -> R<()> {
+        // has_password is derived on read; never persist it.
+        let clean: Vec<SmbCredential> = v.iter().map(|c| SmbCredential { has_password: false, ..c.clone() }).collect();
+        let json = serde_json::to_string(&clean).map_err(e)?;
+        self.conn
+            .lock()
+            .execute("INSERT INTO settings(key,json) VALUES('smb',?1) ON CONFLICT(key) DO UPDATE SET json=excluded.json", [json])
             .map_err(e)?;
         Ok(())
     }
@@ -267,6 +285,24 @@ mod tests {
     fn job(id: &str) -> Job {
         let draft = crate::engine::robocopy::args::tests::job();
         Job { draft, id: id.into(), created_at: "a".into(), updated_at: "a".into(), last_run: None, last_preview: None, next_run_at: None }
+    }
+
+    #[test]
+    fn smb_credentials_roundtrip() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(s.smb_credentials().is_empty());
+        let v = vec![
+            SmbCredential { id: "a".into(), root: r"\\nas\share".into(), username: r"NAS\sync".into(), has_password: true },
+            SmbCredential { id: "b".into(), root: r"\\fs01\data".into(), username: r"OLD\admin".into(), has_password: false },
+        ];
+        s.save_smb_credentials(&v).unwrap();
+        let back = s.smb_credentials();
+        assert_eq!(back.len(), 2);
+        assert_eq!(back[0].root, v[0].root);
+        assert_eq!(back[1].username, v[1].username);
+        let raw: String = s.conn.lock().query_row("SELECT json FROM settings WHERE key='smb'", [], |r| r.get(0)).unwrap();
+        assert!(!raw.contains("\"password\""), "{raw}");
+        assert!(!raw.contains("\"hasPassword\":true"), "{raw}");
     }
 
     #[test]

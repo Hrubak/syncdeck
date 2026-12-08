@@ -1,4 +1,4 @@
-import type { SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import type { AppSettings, FolderStat, ItemPage, ItemQuery, Job, JobDraft, Progress, RunFinished, RunKind, RunSummary } from "../lib/types";
 
 export type Unsubscribe = () => void;
@@ -29,6 +29,13 @@ export interface Backend {
   commandLine(job: JobDraft, kind: RunKind): Promise<string>;
   pickFolder(initial?: string): Promise<string | null>;
   validatePath(path: string): Promise<{ exists: boolean; isUnc: boolean; message?: string }>;
+
+  // Saved network share (SMB) credentials
+  smbList(): Promise<SmbCredential[]>;
+  smbSave(c: SmbCredentialInput): Promise<SmbCredential>;
+  smbDelete(id: string): Promise<void>;
+  /** Connects with the saved credential and opens the share; resolves with a status line. */
+  smbTest(id: string): Promise<string>;
 
   // SharePoint connections and location picker
   spListProfiles(): Promise<SpProfile[]>;

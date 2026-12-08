@@ -66,6 +66,8 @@ export interface Backend {
   migrationPermissions(migrationId: string, includeSubfolders: boolean): Promise<PermissionReport>;
   /** Read-only DFSR health and backlog check; stores the result on the migration and returns it. */
   migrationDfsrHealth(migrationId: string): Promise<Migration>;
+  /** Read-only DFS namespace folder target check; stores the result on the migration and returns it. */
+  migrationNamespaceCheck(migrationId: string): Promise<Migration>;
 
   // App settings and schedule pause (pause is in memory only; resets on restart)
   getSettings(): Promise<AppSettings>;

@@ -60,7 +60,7 @@ fn initial_sync_done(s: DfsrState) -> Option<bool> {
 }
 
 /// Computer names compare on their first DNS label, case-insensitive.
-fn same_computer(a: &str, b: &str) -> bool {
+pub(crate) fn same_computer(a: &str, b: &str) -> bool {
     let short = |s: &str| s.trim().split('.').next().unwrap_or("").to_ascii_lowercase();
     !a.trim().is_empty() && short(a) == short(b)
 }
@@ -359,7 +359,7 @@ mod tests {
     fn legacy_manual_tick_becomes_override() {
         let c: MigrationChecklist = serde_json::from_value(json!({ "dfsrHealthy": true, "oldTargetRemoved": true })).unwrap();
         assert_eq!(c.dfsr_healthy_override, Some(true));
-        assert!(c.old_target_removed);
+        assert_eq!(c.old_target_removed_override, Some(true));
         let c: MigrationChecklist = serde_json::from_value(json!({ "dfsrHealthy": false })).unwrap();
         assert_eq!(c.dfsr_healthy_override, None);
         let c: MigrationChecklist = serde_json::from_value(json!({ "dfsrHealthy": true, "dfsrHealthyOverride": false })).unwrap();

@@ -27,8 +27,8 @@ locally on that server: there is no agent and no PowerShell remoting.
    - **Source share**: the share on the old server, as a UNC path (`\\fs01\Projects`).
    - **Target folder**: the folder on this server that becomes the replicated folder
      (`D:\Shares\Projects`).
-   - **DFS namespace folder** (optional): for example `\\corp.local\files\Projects`. Later
-     versions use it to show namespace targets.
+   - **DFS namespace folder** (optional): for example `\\corp.local\files\Projects`. The
+     **DFS Namespace** check reads its targets.
 2. **Create seed job.** This makes an ordinary job named `<migration> — DFSR pre-seed` and links
    it. You can open, preview and run it like any other job.
 3. **Run seed.** Preview first if you want to see what it will copy. Only a real run counts for
@@ -195,14 +195,62 @@ count) has been checked against Microsoft's documentation but **not yet against 
 replication group**. The verbose count is read from English text; a server with another display
 language may show "at least 100" instead of the exact count.
 
+## DFS Namespace check
+
+The **DFS Namespace** card reads the folder targets of the migration's **DFS namespace folder**.
+It is read-only: it never changes a namespace, folder, target or share. Set the namespace folder
+on the migration (**Edit**) first; the button is disabled without it.
+
+It shows each target (`\\server\share`), whose server it is (this server, the old server, other),
+its state (Online/Offline) and referral priority, and for targets on this server the local
+folder the share points at.
+
+### Verdicts
+
+- **On the new target** when the namespace folder is online and at least one target on this
+  server is **Online** and its share resolves to the migration's **target folder** (a target
+  with a subfolder, `\\fs02\Data\Projects`, resolves to the share's path plus `Projects`). A
+  target that points at another folder does not count: users would get the wrong data.
+- **Old target removed** when the old server (the host in the source share) has no **Online**
+  target. Offline or removed both count.
+
+A check made for another namespace folder or target folder than the migration has now does not
+count: the checklist asks you to check again.
+
+### How it reads the data
+
+- `Get-DfsnFolder` and `Get-DfsnFolderTarget` (DFSN module, same RSAT feature as DFSR).
+- `Get-SmbShare` on this server for the share of each target on this server.
+- Server names compare on the first DNS label, so `FS02` and `fs02.corp.local` match. A DNS
+  alias (CNAME) in a target path or the source share is not resolved, so that target shows as
+  "other".
+- What the namespace is configured to do is not what clients already cached. Clients keep a
+  referral until its cache time runs out; check one with `dfsutil /pktinfo` (or
+  `dfsutil cache referral flush` to refresh it) on a client.
+
+### When something can't be read
+
+- **DFSN module missing**: install `RSAT-DFS-Mgmt-Con` (see the **Prerequisites** card).
+- **Namespace root, not a folder**: the path is the root (`\\corp.local\files`). Set it to the
+  folder under the root that points at the share. Root targets are not checked.
+- **Folder can't be read**: the path does not exist, this server can't reach a domain controller
+  or the namespace server, or the account has no rights.
+- **No share on this server**: a target names this server but the share does not exist here.
+
+### Not tested against a real namespace yet
+
+The check has been run only on a machine without the DFSN module ("module missing"). Reading a
+real namespace has been checked against Microsoft's documentation but **not yet against a live
+namespace**.
+
 ## Cutover checklist
 
 | Step | How it is checked |
 |---|---|
 | **Seed complete** | Automatic. The seed job's last real run (not a preview) finished with *Success* or *Warnings*, 0 failed files, and no fatal error (robocopy exit code bit 16). |
 | **DFSR healthy** | Automatic: done when the last **DFS Replication** check said **Healthy**. Run the check again after changes; the step follows the last result. The **From last check / Force done / Force not done** menu overrides it. A tick from an earlier version becomes **Force done**. |
-| **Namespace on new target** | Manual tick for now: the namespace folder has an enabled target on this server. |
-| **Old target removed** | Manual tick: the old server's target is disabled or removed from the namespace. |
+| **Namespace on new target** | Automatic: done when the last **DFS Namespace** check found an online target on this server pointing at the target folder. Same override menu. A tick from an earlier version becomes **Force done**. |
+| **Old target removed** | Automatic: done when the last **DFS Namespace** check found no online target on the old server. Same override menu. A tick from an earlier version becomes **Force done**. |
 
 When all four are done, the page shows **Safe to remove old server**.
 
@@ -210,6 +258,5 @@ Deleting a migration only removes the migration record. The seed job and its his
 
 ## Coming later
 
-Read-only reports first, then writes with preview and rollback: namespace targets, GPO
-drive-map report, and finally recreating the share, applying permissions and switching
-namespace targets.
+Read-only reports first, then writes with preview and rollback: GPO drive-map report, and
+finally recreating the share, applying permissions and switching namespace targets.

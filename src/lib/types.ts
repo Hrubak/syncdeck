@@ -330,15 +330,13 @@ export interface AppSettings {
 // ---- DFS file server migrations. Mirrors the migration types in model.rs. ----
 
 /**
- * Manual ticks and overrides. "Seed complete" is derived from the seed job's last run and
- * "DFSR healthy" from the last DFSR check (lib/migration.ts).
+ * Overrides of the derived checklist steps (lib/migration.ts). null: follow the last check;
+ * true/false: forced by the user. Older manual ticks load as a forced "on".
  */
 export interface MigrationChecklist {
-  /** null: follow the last DFSR check; true/false: forced by the user. */
   dfsrHealthyOverride?: boolean | null;
-  /** Manual until the namespace target view (slice 4). */
-  namespaceOnNewTarget: boolean;
-  oldTargetRemoved: boolean;
+  namespaceOnNewTargetOverride?: boolean | null;
+  oldTargetRemovedOverride?: boolean | null;
 }
 
 export interface MigrationDraft {
@@ -348,7 +346,7 @@ export interface MigrationDraft {
   sourceShare: string;
   /** Folder on this (new) server that becomes the replicated folder. */
   targetPath: string;
-  /** DFS namespace folder (\corp.local\files\Projects). Used by later slices. */
+  /** DFS namespace folder (\corp.local\files\Projects). Read by the namespace check. */
   namespacePath?: string | null;
   /** Ordinary job that pre-seeds the target. */
   seedJobId?: string | null;
@@ -361,6 +359,45 @@ export interface Migration extends MigrationDraft {
   updatedAt: string;
   /** Last DFSR health check; written only by the check itself, kept on save. */
   dfsrHealth?: DfsrReport | null;
+  /** Last DFS namespace check; written only by the check itself, kept on save. */
+  namespaceReport?: NamespaceReport | null;
+}
+
+// ---- DFS namespace folder targets (migration slice 4). Mirrors model.rs. ----
+
+export type NamespaceErrorCode = "moduleMissing" | "notAFolder" | "queryFailed" | "scriptFailed";
+
+export interface NamespaceTarget {
+  /** \host\share[\sub] */
+  targetPath: string;
+  /** Online or Offline. */
+  state: string;
+  priorityClass?: string | null;
+  priorityRank?: number | null;
+  /** Targets on this server: the local path of the share. */
+  sharePath?: string | null;
+  shareError?: string | null;
+  host: string;
+  /** "old" = the migration's source share host. */
+  role: DfsrMemberRole;
+  online: boolean;
+  /** Targets on this server: share path plus any subfolder of the target. */
+  localPath?: string | null;
+}
+
+export interface NamespaceReport {
+  computer: string;
+  namespacePath: string;
+  oldServer: string;
+  targetPath: string;
+  error?: { code: NamespaceErrorCode; message: string } | null;
+  folderState?: string | null;
+  targets: NamespaceTarget[];
+  onNewTarget: boolean;
+  newTargetReasons: string[];
+  oldTargetRemoved: boolean;
+  oldTargetReasons: string[];
+  checkedAt: string;
 }
 
 // ---- DFSR health report (migration slice 3). Mirrors model.rs. ----

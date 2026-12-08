@@ -1,5 +1,5 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, Migration, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, Migration, NamespaceReport, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import { seedJobDraft } from "../lib/migration";
 import { shareRoot } from "../lib/smb";
 import {
@@ -656,8 +656,8 @@ export function createMockBackend(): Backend {
       const namespacePath = d.namespacePath?.trim() || null;
       const existing = d.id ? list.find((x) => x.id === d.id) : undefined;
       const m: Migration = existing
-        ? { ...existing, ...d, namespacePath, id: existing.id, dfsrHealth: existing.dfsrHealth ?? null, updatedAt: now }
-        : { ...d, namespacePath, id: uid("mig"), dfsrHealth: null, createdAt: now, updatedAt: now };
+        ? { ...existing, ...d, namespacePath, id: existing.id, dfsrHealth: existing.dfsrHealth ?? null, namespaceReport: existing.namespaceReport ?? null, updatedAt: now }
+        : { ...d, namespacePath, id: uid("mig"), dfsrHealth: null, namespaceReport: null, createdAt: now, updatedAt: now };
       migSave(existing ? list.map((x) => (x.id === m.id ? m : x)) : [...list, m]);
       return m;
     },
@@ -689,6 +689,16 @@ export function createMockBackend(): Backend {
       if (!m) throw new Error("Migration not found");
       await new Promise((r) => setTimeout(r, 1200));
       const next: Migration = { ...m, dfsrHealth: mockDfsr(m.sourceShare, m.targetPath), updatedAt: new Date().toISOString() };
+      migSave(list.map((x) => (x.id === m.id ? next : x)));
+      return next;
+    },
+    async migrationNamespaceCheck(migrationId) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      if (!m.namespacePath?.trim()) throw new Error("Set the DFS namespace folder on this migration first");
+      await new Promise((r) => setTimeout(r, 800));
+      const next: Migration = { ...m, namespaceReport: mockNamespace(m.sourceShare, m.targetPath, m.namespacePath), updatedAt: new Date().toISOString() };
       migSave(list.map((x) => (x.id === m.id ? next : x)));
       return next;
     },
@@ -923,7 +933,54 @@ function mockDfsr(sourceShare: string, targetPath: string): DfsrReport {
   };
 }
 
-const MIG_KEY = "syncdeck.mock.migrations.v2";
+/**
+ * Demo namespace report for this server "FS02" (verdicts written out; the real app computes them
+ * in dfsn.rs). A namespace host starting "nomodule" has no DFSN module; a root path (no folder)
+ * is not a folder. Source "fs01…" is cut over (FS02 online, old offline); folder "Finance" has an
+ * FS02 share pointing at the wrong folder and the old target online; anything else has no FS02
+ * target yet.
+ */
+function mockNamespace(sourceShare: string, targetPath: string, namespacePath: string): NamespaceReport {
+  const me = "FS02";
+  const old = (sourceShare.replace(/^\\+/, "").split("\\")[0] || "fs01").toUpperCase();
+  const ns = namespacePath.trim().replace(/\\+$/, "");
+  const parts = ns.replace(/^\\+/, "").split("\\").filter(Boolean);
+  const folder = parts[parts.length - 1] ?? "Projects";
+  const target = targetPath.trim().replace(/\\+$/, "");
+  const base: NamespaceReport = {
+    computer: me, namespacePath: ns, oldServer: old, targetPath: targetPath.trim(), folderState: "Online", targets: [],
+    onNewTarget: false, newTargetReasons: [], oldTargetRemoved: false, oldTargetReasons: [], checkedAt: new Date().toISOString(),
+  };
+  const fatal = (code: "moduleMissing" | "notAFolder", message: string): NamespaceReport => ({
+    ...base, folderState: null, error: { code, message }, newTargetReasons: [message], oldTargetReasons: [message],
+  });
+  if (parts[0]?.toLowerCase().startsWith("nomodule")) {
+    return fatal("moduleMissing", "The DFS Namespaces PowerShell module is not installed on this server. Install RSAT-DFS-Mgmt-Con (see the Prerequisites card).");
+  }
+  if (parts.length < 3) return fatal("notAFolder", `${ns} is a namespace root, not a folder. Set the migration's namespace path to the folder that points at the share.`);
+  const t = (host: string, role: NamespaceTarget["role"], online: boolean, extra: Partial<NamespaceTarget> = {}): NamespaceTarget => ({
+    targetPath: `\\\\${host}\\${folder}`, state: online ? "Online" : "Offline", priorityClass: "SiteCostNormal", priorityRank: 0, host, role, online, ...extra,
+  });
+  const oldOnline = [`The old server's target \\\\${old}\\${folder} is still Online.`];
+  if (old.toLowerCase().startsWith("fs01")) {
+    return {
+      ...base,
+      targets: [t(old, "old", false), t(me, "this", true, { sharePath: target, localPath: target }), t("BRANCH01", "other", true, { priorityClass: "GlobalLow" })],
+      onNewTarget: true, oldTargetRemoved: true,
+    };
+  }
+  if (folder.toLowerCase() === "finance") {
+    const wrong = `E:\\Old\\${folder}`;
+    return {
+      ...base, targets: [t(old, "old", true), t(me, "this", true, { sharePath: wrong, localPath: wrong })],
+      newTargetReasons: [`The target \\\\${me}\\${folder} points at ${wrong}, not the migration's target folder ${targetPath.trim()}.`],
+      oldTargetReasons: oldOnline,
+    };
+  }
+  return { ...base, targets: [t(old, "old", true)], newTargetReasons: [`${ns} has no target on ${me}.`], oldTargetReasons: oldOnline };
+}
+
+const MIG_KEY = "syncdeck.mock.migrations.v3";
 function migLoad(): Migration[] {
   try {
     const raw = localStorage.getItem(MIG_KEY);
@@ -940,8 +997,9 @@ function migLoad(): Migration[] {
       targetPath: "D:\\Shares\\Projects",
       namespacePath: "\\\\corp.local\\files\\Projects",
       seedJobId: null,
-      checklist: { dfsrHealthyOverride: null, namespaceOnNewTarget: false, oldTargetRemoved: false },
+      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null },
       dfsrHealth: mockDfsr("\\\\fs01\\Projects", "D:\\Shares\\Projects"),
+      namespaceReport: mockNamespace("\\\\fs01\\Projects", "D:\\Shares\\Projects", "\\\\corp.local\\files\\Projects"),
       createdAt: now,
       updatedAt: now,
     },
@@ -952,7 +1010,7 @@ function migLoad(): Migration[] {
       targetPath: "D:\\Shares\\Finance",
       namespacePath: "\\\\corp.local\\files\\Finance",
       seedJobId: null,
-      checklist: { dfsrHealthyOverride: null, namespaceOnNewTarget: false, oldTargetRemoved: false },
+      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null },
       dfsrHealth: mockDfsr("\\\\fs03\\Finance", "D:\\Shares\\Finance"),
       createdAt: now,
       updatedAt: now,

@@ -91,6 +91,34 @@ export function dfsrStep(m: Pick<Migration, "dfsrHealth" | "checklist">): Checkl
   return { key: "dfsrHealthy", label: "DFSR healthy", state: (override ?? auto) ? "done" : "todo", manual: false, override, detail };
 }
 
+const normPath = (p: string | null | undefined) => (p ?? "").trim().replace(/\\+$/, "").toLowerCase();
+
+/**
+ * "Namespace on new target" and "Old target removed": from the last namespace check, unless the
+ * user forced them on or off. A check made for another namespace folder or target folder than
+ * the migration has now does not count.
+ */
+export function namespaceSteps(m: Pick<Migration, "namespaceReport" | "namespacePath" | "targetPath" | "checklist">): [ChecklistStep, ChecklistStep] {
+  const r = m.namespaceReport;
+  const stale = !!r && (normPath(r.namespacePath) !== normPath(m.namespacePath) || normPath(r.targetPath) !== normPath(m.targetPath));
+  const when = r ? ` (checked ${new Date(r.checkedAt).toLocaleString()})` : "";
+  const notChecked = !m.namespacePath?.trim()
+    ? "Set the DFS namespace folder on this migration, then run the namespace check"
+    : !r
+      ? "Not checked yet: run the DFS Namespace check"
+      : "The namespace or target folder changed since the last check: check again";
+  const step = (key: "namespaceOnNewTarget" | "oldTargetRemoved", label: string, ok: boolean, reasons: string[], okText: string, override: boolean | null): ChecklistStep => {
+    let detail = !r || stale ? notChecked : ok ? `Last check: ${okText}${when}` : `Last check: ${reasons[0] ?? "not done"}${when}`;
+    if (override !== null) detail = `Forced ${override ? "done" : "not done"} by you. ${detail}`;
+    const auto = !!r && !stale && ok;
+    return { key, label, state: (override ?? auto) ? "done" : "todo", manual: false, override, detail };
+  };
+  return [
+    step("namespaceOnNewTarget", "Namespace on new target", !!r?.onNewTarget, r?.newTargetReasons ?? [], "an online target on this server points at the target folder", m.checklist.namespaceOnNewTargetOverride ?? null),
+    step("oldTargetRemoved", "Old target removed", !!r?.oldTargetRemoved, r?.oldTargetReasons ?? [], "the old server has no online target", m.checklist.oldTargetRemovedOverride ?? null),
+  ];
+}
+
 export function checklist(m: Migration, job: Job | null | undefined, running = false): { steps: ChecklistStep[]; safeToRemoveOld: boolean; seed: SeedState } {
   const seed = seedState(m, job, running);
   const seedDone = seed.kind === "complete";
@@ -102,12 +130,10 @@ export function checklist(m: Migration, job: Job | null | undefined, running = f
     incomplete: seed.kind === "incomplete" ? seed.reason : "",
     complete: "Last run copied everything",
   };
-  const c = m.checklist;
   const steps: ChecklistStep[] = [
     { key: "seed", label: "Seed complete", state: seedDone ? "done" : "todo", manual: false, detail: seedDetail[seed.kind] },
     dfsrStep(m),
-    { key: "namespaceOnNewTarget", label: "Namespace on new target", state: c.namespaceOnNewTarget ? "done" : "todo", manual: true, detail: "Manual check: the namespace folder has an enabled target on this server" },
-    { key: "oldTargetRemoved", label: "Old target removed", state: c.oldTargetRemoved ? "done" : "todo", manual: true, detail: "Manual check: the old server's target is disabled or removed from the namespace" },
+    ...namespaceSteps(m),
   ];
   return { steps, safeToRemoveOld: steps.every((s) => s.state === "done"), seed };
 }

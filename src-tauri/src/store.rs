@@ -345,7 +345,7 @@ mod tests {
             seed_job_id: Some("job_1".into()),
             checklist: MigrationChecklist { dfsr_healthy_override: Some(true), ..Default::default() },
         };
-        let m = Migration { draft, id: "mig_1".into(), created_at: "a".into(), updated_at: "a".into(), dfsr_health: None };
+        let m = Migration { draft, id: "mig_1".into(), created_at: "a".into(), updated_at: "a".into(), dfsr_health: None, namespace_report: None };
         s.save_migration(&m).unwrap();
         let back = s.migration("mig_1").unwrap().unwrap();
         assert_eq!(back.draft.seed_job_id.as_deref(), Some("job_1"));

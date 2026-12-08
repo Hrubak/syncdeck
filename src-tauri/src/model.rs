@@ -540,25 +540,27 @@ impl Default for AppSettings {
     }
 }
 
-/// Manual ticks and overrides of the cutover checklist. "Seed complete" is derived from the
-/// linked job's last run and "DFSR healthy" from the last DFSR check (see `checklist` in
-/// src/lib/migration.ts), so neither is stored.
+/// Overrides of the cutover checklist. Every step is derived: "Seed complete" from the linked
+/// job's last run, "DFSR healthy" from the last DFSR check, "Namespace on new target" and "Old
+/// target removed" from the last namespace check (see `checklist` in src/lib/migration.ts).
+/// Each override is None (follow the check) or Some(v) (forced on or off by the user).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", from = "ChecklistStored")]
 pub struct MigrationChecklist {
-    /// None: follow the last DFSR check. Some(v): forced on or off by the user.
     pub dfsr_healthy_override: Option<bool>,
-    /// Manual until the namespace target view (slice 4).
-    pub namespace_on_new_target: bool,
-    pub old_target_removed: bool,
+    pub namespace_on_new_target_override: Option<bool>,
+    pub old_target_removed_override: Option<bool>,
 }
 
-/// Stored shape, including the slice 1 manual tick `dfsrHealthy`.
+/// Stored shape, including the earlier manual ticks (`dfsrHealthy` from slices 1-2,
+/// `namespaceOnNewTarget` and `oldTargetRemoved` from slices 1-3). A tick becomes a forced "on"
+/// so nothing un-ticks after an upgrade; an unticked box becomes "follow the check".
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase", default)]
 struct ChecklistStored {
     dfsr_healthy_override: Option<bool>,
-    /// Slice 1-2 manual tick. A tick becomes a forced "on" so nothing un-ticks after an upgrade.
+    namespace_on_new_target_override: Option<bool>,
+    old_target_removed_override: Option<bool>,
     dfsr_healthy: bool,
     namespace_on_new_target: bool,
     old_target_removed: bool,
@@ -566,10 +568,11 @@ struct ChecklistStored {
 
 impl From<ChecklistStored> for MigrationChecklist {
     fn from(s: ChecklistStored) -> Self {
+        let tick = |v: bool| if v { Some(true) } else { None };
         MigrationChecklist {
-            dfsr_healthy_override: s.dfsr_healthy_override.or(if s.dfsr_healthy { Some(true) } else { None }),
-            namespace_on_new_target: s.namespace_on_new_target,
-            old_target_removed: s.old_target_removed,
+            dfsr_healthy_override: s.dfsr_healthy_override.or(tick(s.dfsr_healthy)),
+            namespace_on_new_target_override: s.namespace_on_new_target_override.or(tick(s.namespace_on_new_target)),
+            old_target_removed_override: s.old_target_removed_override.or(tick(s.old_target_removed)),
         }
     }
 }
@@ -586,7 +589,7 @@ pub struct MigrationDraft {
     pub source_share: String,
     /// Folder on this (new) server that becomes the replicated folder.
     pub target_path: String,
-    /// DFS namespace folder (\corp.local\files\Projects). Used by later slices.
+    /// DFS namespace folder (\corp.local\files\Projects). Read by the namespace check.
     #[serde(default)]
     pub namespace_path: Option<String>,
     /// Ordinary job that pre-seeds the target.
@@ -609,6 +612,10 @@ pub struct Migration {
     /// `save_migration` keeps it.
     #[serde(default)]
     pub dfsr_health: Option<DfsrReport>,
+    /// Last DFS namespace check (slice 4). Written only by `dfsn::migration_namespace_check`;
+    /// `save_migration` keeps it.
+    #[serde(default)]
+    pub namespace_report: Option<NamespaceReport>,
 }
 
 // ---- DFSR health report (migration slice 3). Mirrors types.ts. ----
@@ -734,6 +741,75 @@ pub struct DfsrReport {
     pub threshold: u64,
     pub healthy: bool,
     pub reasons: Vec<String>,
+    pub checked_at: String,
+}
+
+// ---- DFS namespace folder targets (migration slice 4). Mirrors types.ts. ----
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NamespaceErrorCode {
+    /// The DFSN PowerShell module (RSAT-DFS-Mgmt-Con) is not installed.
+    ModuleMissing,
+    /// The path is a namespace root, not a folder with targets.
+    NotAFolder,
+    /// The folder or its targets could not be read (not found, no DC, rights).
+    QueryFailed,
+    /// PowerShell itself failed or timed out.
+    #[default]
+    ScriptFailed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NamespaceError {
+    pub code: NamespaceErrorCode,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NamespaceTarget {
+    /// Raw: `\\host\share[\sub]`.
+    pub target_path: String,
+    /// Raw: Online or Offline.
+    pub state: String,
+    pub priority_class: Option<String>,
+    pub priority_rank: Option<i64>,
+    /// Raw, targets on this server only: the local path of the share (Get-SmbShare).
+    pub share_path: Option<String>,
+    pub share_error: Option<String>,
+    // Set by `dfsn::finish`:
+    pub host: String,
+    /// The old server here means the migration's source share host.
+    pub role: DfsrMemberRole,
+    pub online: bool,
+    /// Targets on this server: share path plus any subfolder of the target.
+    pub local_path: Option<String>,
+}
+
+/// Result of ps/dfsn.ps1 plus the verdicts from `dfsn::finish`. Read-only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NamespaceReport {
+    /// This server's computer name.
+    pub computer: String,
+    pub namespace_path: String,
+    /// The migration's source share host and target folder when the check ran.
+    pub old_server: String,
+    pub target_path: String,
+    /// Fatal: nothing past this could be read.
+    pub error: Option<NamespaceError>,
+    /// Raw: the folder's state (Online, Offline).
+    pub folder_state: Option<String>,
+    pub targets: Vec<NamespaceTarget>,
+    // Set by `dfsn::finish`:
+    /// An online target on this server points at the target folder.
+    pub on_new_target: bool,
+    pub new_target_reasons: Vec<String>,
+    /// No online target on the old server.
+    pub old_target_removed: bool,
+    pub old_target_reasons: Vec<String>,
     pub checked_at: String,
 }
 

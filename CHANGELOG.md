@@ -13,8 +13,8 @@ All notable changes to Syncdeck are recorded here. The format follows
   - **Create seed job** makes an ordinary robocopy job set up for DFSR pre-seeding
     (`/E /COPY:DATSO /DCOPY:DAT /ZB /MT:64 /R:6 /W:5 /XD DfsrPrivate`), linked to the migration.
   - **Cutover checklist**: Seed complete (from the seed job's last real run) → DFSR healthy →
-    Namespace on new target → Old target removed → **Safe to remove old server**. DFSR healthy
-    follows the DFS Replication check; the last two are manual ticks for now.
+    Namespace on new target → Old target removed → **Safe to remove old server**. Every step
+    after the seed follows its check, with **Force done / Force not done** to override it.
   - Warns when the seed job is switched to Mirror or stops copying security, and that auditing
     entries (SACLs) are not copied.
   - **Prerequisites** check for the DFSR, DFSN and GroupPolicy PowerShell modules (RSAT). Shows
@@ -37,6 +37,15 @@ All notable changes to Syncdeck are recorded here. The format follows
     backlog can't be read. Never changes DFSR configuration.
   - The **DFSR healthy** checklist step now follows the last DFS Replication check, with
     **Force done / Force not done** to override it. An earlier manual tick becomes Force done.
+  - **DFS Namespace** check on a migration (read-only): lists the folder targets of the
+    migration's namespace folder with their server (this, old, other), state and referral
+    priority, and where each target on this server points locally. **On the new target** needs an
+    online target on this server whose share resolves to the migration's target folder; a share
+    pointing at another folder does not count. **Old target removed** needs no online target on
+    the old server. Clear errors when the DFSN module is missing, the path is a namespace root or
+    the folder can't be read. Never changes a namespace or share.
+  - The **Namespace on new target** and **Old target removed** checklist steps now follow the last
+    DFS Namespace check, with Force done / Force not done. Earlier manual ticks become Force done.
   - See [File server migrations](docs/migration.md).
 
 ## [0.5.0] - 2026-12-08

@@ -50,10 +50,12 @@ pub enum ActionClass {
     /// Same size and timestamp, different NTFS change time (robocopy "Modified").
     /// Compared only with /COPY:...S or ...O (security/owner) or /IM; then copied in full.
     Modified = 8,
+    /// Copied, but post-copy verification found different content (or an unreadable destination).
+    Mismatch = 9,
 }
 
 impl ActionClass {
-    pub const ALL: [ActionClass; 9] = [
+    pub const ALL: [ActionClass; 10] = [
         ActionClass::New,
         ActionClass::Newer,
         ActionClass::Changed,
@@ -63,6 +65,7 @@ impl ActionClass {
         ActionClass::NewDir,
         ActionClass::ExtraDir,
         ActionClass::Modified,
+        ActionClass::Mismatch,
     ];
     pub fn from_u8(v: u8) -> Option<Self> {
         Self::ALL.get(v as usize).copied()
@@ -76,7 +79,7 @@ impl ActionClass {
     }
     /// Classes that are always persisted, even for huge runs.
     pub fn always_persist(self) -> bool {
-        matches!(self, ActionClass::Extra | ActionClass::Failed | ActionClass::ExtraDir)
+        matches!(self, ActionClass::Extra | ActionClass::Failed | ActionClass::ExtraDir | ActionClass::Mismatch)
     }
 }
 
@@ -101,6 +104,10 @@ pub struct Options {
     pub wait_seconds: u32,
     pub threads: u32,
     pub log_level: LogLevel,
+    /// After the copy, hash every copied file on both sides and compare (robocopy: xxh3-128;
+    /// SharePoint: QuickXorHash against the value Graph stores). Off by default.
+    #[serde(default)]
+    pub verify_after_copy: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -238,6 +245,8 @@ pub struct ClassStats {
     pub extra_dir: ClassStat,
     #[serde(default)]
     pub modified: ClassStat,
+    #[serde(default)]
+    pub mismatch: ClassStat,
 }
 
 impl ClassStats {
@@ -252,6 +261,7 @@ impl ClassStats {
             ActionClass::NewDir => &mut self.new_dir,
             ActionClass::ExtraDir => &mut self.extra_dir,
             ActionClass::Modified => &mut self.modified,
+            ActionClass::Mismatch => &mut self.mismatch,
         }
     }
     pub fn get(&self, c: ActionClass) -> ClassStat {
@@ -265,6 +275,7 @@ impl ClassStats {
             ActionClass::NewDir => self.new_dir,
             ActionClass::ExtraDir => self.extra_dir,
             ActionClass::Modified => self.modified,
+            ActionClass::Mismatch => self.mismatch,
         }
     }
     pub fn add(&mut self, c: ActionClass, bytes: u64) {
@@ -339,6 +350,28 @@ pub struct RunSummary {
     pub command_line: String,
     pub error: Option<String>,
     pub log_path: Option<String>,
+    /// Post-copy verification results; `None` when the job does not verify.
+    #[serde(default)]
+    pub verify: Option<VerifySummary>,
+}
+
+/// Post-copy verification totals (live in `Progress`, final in `RunSummary`).
+/// `bytes_*` count file bytes once, though robocopy jobs read each file twice.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct VerifySummary {
+    /// "xxh3-128" or "quickXorHash".
+    pub algorithm: String,
+    pub files_total: u64,
+    /// Hashes matched.
+    pub files_verified: u64,
+    /// Hashes differed, or the destination could not be read. Fails the run.
+    pub files_mismatched: u64,
+    /// Not compared (e.g. SharePoint had no hash yet, source changed or unreadable).
+    pub files_skipped: u64,
+    pub bytes_total: u64,
+    pub bytes_done: u64,
+    pub duration_sec: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -388,6 +421,7 @@ pub struct ClassCounts {
     pub new_dir: u64,
     pub extra_dir: u64,
     pub modified: u64,
+    pub mismatch: u64,
 }
 
 impl ClassCounts {
@@ -402,6 +436,7 @@ impl ClassCounts {
             ActionClass::NewDir => self.new_dir += 1,
             ActionClass::ExtraDir => self.extra_dir += 1,
             ActionClass::Modified => self.modified += 1,
+            ActionClass::Mismatch => self.mismatch += 1,
         }
     }
 }
@@ -434,6 +469,8 @@ pub struct Progress {
     /// lets the UI show scan progress as a percentage.
     pub expected_dirs: Option<u64>,
     pub expected_files: Option<u64>,
+    /// Set once post-copy verification starts.
+    pub verify: Option<VerifySummary>,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -242,6 +242,16 @@ export default function JobEditor() {
                 </div>
               </div>
             )}
+            <Toggle
+              checked={!!draft.options.verifyAfterCopy}
+              onChange={(v) => setO("verifyAfterCopy", v)}
+              label="Verify after copy"
+              hint={
+                sp
+                  ? "Hashes each uploaded file locally (quickXorHash) and compares it with the hash SharePoint stores. Nothing is downloaded. A mismatch fails the run."
+                  : "Hashes each copied file on both sides (xxh3-128) and compares. Reads every copied byte twice more, so the run takes longer. A mismatch fails the run."
+              }
+            />
             <div className="grid grid-cols-4 gap-4 pt-2">
               <Field label={sp ? "Parallel uploads" : "Threads"} hint={sp ? "1–8 files at once; SharePoint throttles beyond that" : draft.options.threads > 1 ? "/MT for copying; previews scan single-threaded" : "Single-threaded"}>
                 <NumberInput value={draft.options.threads} min={1} max={sp ? 8 : 128} onChange={(v) => setO("threads", v)} />

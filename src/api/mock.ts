@@ -294,6 +294,8 @@ interface ActiveRun {
   carry: number;
   cancelled: boolean;
   targetAvg: number;
+  /** performance.now() when the simulated post-copy verification began */
+  verifyStart?: number;
 }
 
 export function createMockBackend(): Backend {
@@ -333,6 +335,7 @@ export function createMockBackend(): Backend {
       summary.avgBps = a.progress.bytesDone / Math.max(1, elapsed);
       summary.peakBps = a.progress.samples.reduce((m, s) => Math.max(m, s.bps), 0);
       if (status === "cancelled") summary.exitFlags = [...summary.exitFlags, "cancelled"];
+      if (a.progress.verify) summary.verify = { ...a.progress.verify };
     }
     store.runs.push(summary);
     save(store);
@@ -370,6 +373,21 @@ export function createMockBackend(): Backend {
       p.filesTotal = p.filesDone;
       progressSubs.forEach((cb) => cb({ ...p }));
       if (a.cursor >= a.ds.count) finish(a, "success");
+      return;
+    }
+
+    // Simulated verification (~8 s): every file matches, a few are skipped.
+    if (p.phase === "verifying" && p.verify && a.verifyStart !== undefined) {
+      const v = p.verify;
+      const f = Math.min(1, (now - a.verifyStart) / 8000);
+      v.bytesDone = Math.round(v.bytesTotal * f);
+      v.durationSec = (now - a.verifyStart) / 1000;
+      const checked = Math.round(v.filesTotal * f);
+      v.filesSkipped = Math.min(2, Math.floor(checked / 400));
+      v.filesVerified = checked - v.filesSkipped;
+      p.currentFile = itemPath(a.ds.root, a.order[Math.min(a.order.length - 1, Math.floor(a.order.length * f))]);
+      progressSubs.forEach((cb) => cb({ ...p, verify: { ...v } }));
+      if (f >= 1) finish(a, p.failed > 0 ? "warning" : "success");
       return;
     }
 
@@ -418,6 +436,13 @@ export function createMockBackend(): Backend {
     progressSubs.forEach((cb) => cb({ ...p, samples: p.samples }));
     if (a.cursor >= a.order.length) {
       p.bytesDone = p.bytesTotal;
+      if (a.job.options.verifyAfterCopy) {
+        p.phase = "verifying";
+        a.verifyStart = now;
+        const files = Math.max(0, p.filesDone - p.failed);
+        p.verify = { algorithm: a.job.sharepoint ? "quickXorHash" : "xxh3-128", filesTotal: files, filesVerified: 0, filesMismatched: 0, filesSkipped: 0, bytesTotal: p.bytesDone, bytesDone: 0, durationSec: 0 };
+        return;
+      }
       finish(a, p.failed > 0 ? "warning" : "success");
     }
   };

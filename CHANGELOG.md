@@ -17,6 +17,22 @@ All notable changes to Syncdeck are recorded here. The format follows
     off to make closing the window quit Syncdeck.
 - Starting Syncdeck while it is already running brings the running window forward, so schedules
   never run twice.
+- **Verify after copy** (per job, off by default). After a successful copy, every copied file is
+  hashed and compared with its destination:
+  - local and UNC destinations: xxh3-128 of source and destination
+  - SharePoint destinations: local QuickXorHash against the hash SharePoint stores. Nothing is
+    downloaded. A file whose hash SharePoint hasn't filled in yet, even after one re-fetch, is
+    skipped. Office documents (Word, Excel, PowerPoint, Visio) that SharePoint rewrote after the
+    upload to add its library properties are also skipped instead of reported as a mismatch.
+  - The run log lists every mismatched or skipped file with the reason.
+  - The live run view shows verification progress, and the run report gains a Verification card
+    with verified, mismatched and skipped counts.
+  - A mismatch marks the run **Failed** and lists the file under the new **Mismatch** class in
+    Actions. See [docs/verification.md](docs/verification.md) for the performance cost and the
+    destination-cache caveat.
+
+### Fixed
+- Actions list: messages without a Windows error code no longer show an empty "ERROR :" prefix.
 
 ### Changed
 - README: SharePoint is covered in the overview, features, known limitations and how a run works.

@@ -31,6 +31,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
   - folders and files checked, the check rate, and an estimate of the time left, based on the last scan of the same job
   - for SharePoint destinations: the same classes, worked out from the library's Graph delta, plus every name or path SharePoint would reject
 - **Live runs.** Throughput and cumulative-bytes charts, the current file, files/bytes done, ETA, and live counters for copied, extra and failed files. Runs can be cancelled.
+- **Verify after copy** (per job, off by default). After the copy, every copied file is hashed on both sides and compared: xxh3-128 for local and UNC destinations, SharePoint's own QuickXorHash for SharePoint (nothing is downloaded). The run report shows verified, mismatched and skipped files, and a mismatch fails the run. See [Verify after copy](docs/verification.md) for the performance cost.
 - **History.** Every run keeps its totals, its speed curve, its decoded exit code and its full log. Failed and deleted items are always kept.
 - **SharePoint destinations.** Upload a local or UNC folder to a SharePoint Online document library folder, through Microsoft Graph, with the same preview, live graphs and history:
   - sign in as a user (browser) or app-only (client secret); tokens and secrets stay in Windows Credential Manager
@@ -47,6 +48,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
    - a SharePoint folder with the cloud button: choose or add a connection, sign in, then site → library → folder. First time? Follow [SharePoint setup](docs/sharepoint-setup.md).
 2. **Mode.** *One-way copy* never deletes. *Mirror* also deletes what exists only in the destination (for SharePoint, into the site recycle bin).
 3. **Filters and options.** Exclude lock and temp files, folders, hidden and system files. The command card shows exactly what will run.
+   - **Verify after copy** hashes every copied file afterwards and compares source with destination. Local and UNC jobs read each copied byte twice more, so runs take longer. A mismatch marks the run **Failed** and lists the file under **Mismatch** in the report. See [Verify after copy](docs/verification.md).
 4. **Save & preview.** Nothing is copied. Check the classes (new, newer, changed, older, extra) and the **Failed** list: for SharePoint it shows names SharePoint would reject.
 5. **Execute sync.** Watch throughput, ETA and the current file live. A preview less than 30 minutes old is reused as the plan.
 6. **Schedule** the job if it should repeat. Closing the window keeps Syncdeck running in the tray, and schedules keep firing. To quit, use **Exit** in the tray menu.
@@ -55,7 +57,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
    - To make closing the window quit instead, turn off **Settings → Run in background when window is closed**.
 7. **History** keeps every run's totals, speed curve, failed items and log.
 
-More: [SharePoint setup](docs/sharepoint-setup.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
+More: [SharePoint setup](docs/sharepoint-setup.md) · [Verify after copy](docs/verification.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
 
 ## Tips
 
@@ -95,6 +97,7 @@ These were captured from the app running the real robocopy engine. The job copie
 - **Edits made in SharePoint are kept** while the local file is unchanged since Syncdeck uploaded it, so Office files rewritten by SharePoint aren't re-uploaded every run. Change the local file to push it again. See [Troubleshooting](docs/troubleshooting.md#office-files).
 - **The first SharePoint preview reads the whole library**, not only the target folder (Graph delta works on the library root). Later previews read only the changes.
 - **Junctions and symbolic links in a SharePoint job's source are not followed.**
+- **Verification can read the destination from cache.** Right after a copy, Windows or the SMB client may still hold the destination's data in memory, so verification proves the right bytes were written, not that the disk or NAS stored them. Files already in sync are never verified. See [Verify after copy](docs/verification.md#caveat-the-destination-read-can-come-from-cache).
 - **Schedules run only while Syncdeck is running**, either with the window open or in the tray. Syncdeck doesn't start with Windows, so after a sign-out or reboot it has to be started again. Daily runs missed while it wasn't running, or while schedules were paused, are not caught up. An overdue interval job runs shortly after the app starts or schedules resume.
 
 ---
@@ -136,6 +139,8 @@ src-tauri/src/
   store.rs                   SQLite: jobs, run summaries, failed/extra items, app settings
   scheduler.rs               interval/daily schedules (skips while paused)
   tray.rs                    tray icon and menu, close-to-tray, pause, exit (cancels active runs)
+  engine/verify.rs           post-copy verification: worker pool, Verify* events, xxh3-128 local compare
+  engine/sharepoint/quickxor.rs  QuickXorHash (SharePoint's file hash) for SharePoint verification
   sp_commands.rs             Tauri commands for SharePoint connections and the picker
 ```
 

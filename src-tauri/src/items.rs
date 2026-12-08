@@ -66,6 +66,15 @@ impl ItemStore {
         self.entries.push(Entry { off, len: path.len() as u32, cls: cls as u8, error: 0, size });
     }
 
+    /// Adds an item with a note (shown in the Actions list), e.g. a verification mismatch.
+    pub fn push_with_message(&mut self, cls: ActionClass, path: &str, size: u64, message: &str) {
+        let i = self.entries.len();
+        self.push(cls, path, size);
+        if self.entries.len() > i && !message.is_empty() {
+            self.messages.insert(i as u32, message.to_string());
+        }
+    }
+
     /// Reclassify an item as failed (or add it if it was never listed).
     pub fn mark_failed(&mut self, path: &str, size: u64, code: u32, message: &str) {
         let idx = match self.index_by_path.get(path) {

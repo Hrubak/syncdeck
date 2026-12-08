@@ -19,12 +19,13 @@ pub mod credman;
 pub mod graph;
 pub mod local;
 pub mod names;
+pub mod quickxor;
 pub mod state;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -34,6 +35,7 @@ use parking_lot::Mutex;
 use serde_json::Value;
 
 use super::robocopy::args::{clean_root, exit_flags};
+use super::verify::{self, Target, Verdict};
 use super::{EngineEvent, EngineOutcome, EngineRequest, EventSink, SyncEngine};
 use crate::model::{ActionClass, JobDraft, RunKind, SpProfile, SpTarget, SyncMode, Totals};
 use auth::Tokens;
@@ -399,6 +401,7 @@ impl SharePointEngine {
         let mut copied = (plan.tasks.len() as u64, plan_bytes);
         let mut failed = (plan.problems, plan.problem_bytes);
         let mut dirs_made = plan.new_dirs.len() as u64;
+        let mut uploaded: Vec<Target<Uploaded>> = Vec::new();
 
         if req.kind == RunKind::Execute {
             for (k, r) in &plan.adopt {
@@ -427,7 +430,8 @@ impl SharePointEngine {
             }
             dirs_made = made;
             // 3b. files
-            let (ok, ok_bytes, bad, bad_bytes, cancelled) = self.upload_all(&g, t, &target_id, &plan.tasks, req, sink, log);
+            let (ok, ok_bytes, bad, bad_bytes, cancelled, done) = self.upload_all(&g, t, &target_id, &plan.tasks, req, sink, log);
+            uploaded = done;
             copied = (ok, ok_bytes);
             failed.0 += bad;
             failed.1 += bad_bytes;
@@ -457,6 +461,15 @@ impl SharePointEngine {
             }
         }
 
+        // 5. verify uploads: local QuickXorHash against the hash SharePoint stores
+        if req.kind == RunKind::Execute && job.options.verify_after_copy && !out.cancelled {
+            let tally = verify_uploads(&g, &t.drive_id, &uploaded, job.options.threads.clamp(1, 4) as usize, req, sink);
+            for l in tally.log_lines("quickXorHash") {
+                log.line(&l);
+            }
+            out.cancelled |= tally.cancelled;
+        }
+
         let files = Totals { total: plan.files_total, copied: copied.0, skipped: plan.files_skipped, mismatch: 0, failed: failed.0, extras: extra_files };
         let bytes = Totals { total: plan.bytes_total, copied: copied.1, skipped: plan.bytes_skipped, mismatch: 0, failed: failed.1, extras: extra_bytes };
         let dirs = Totals { total: plan.dirs_total, copied: dirs_made, skipped: plan.dirs_total.saturating_sub(plan.new_dirs.len() as u64), mismatch: 0, failed: 0, extras: extra_dirs };
@@ -475,8 +488,9 @@ impl SharePointEngine {
 
     /// Upload with N workers; events are funnelled back to this thread's sink.
     #[allow(clippy::too_many_arguments)]
-    fn upload_all(&self, g: &Graph, t: &SpTarget, target_id: &str, tasks: &[Task], req: &EngineRequest, sink: &mut dyn EventSink, log: &mut Log) -> (u64, u64, u64, u64, bool) {
+    fn upload_all(&self, g: &Graph, t: &SpTarget, target_id: &str, tasks: &[Task], req: &EngineRequest, sink: &mut dyn EventSink, log: &mut Log) -> (u64, u64, u64, u64, bool, Vec<Target<Uploaded>>) {
         let workers = req.job.options.threads.clamp(1, 8) as usize;
+        let done: Arc<Mutex<Vec<Target<Uploaded>>>> = Arc::new(Mutex::new(Vec::new()));
         let queue = Arc::new(Mutex::new(tasks.iter().cloned().collect::<VecDeque<_>>()));
         let (tx, rx) = mpsc::channel::<(EngineEvent, Option<String>)>();
         let src_root = clean_root(&req.job.source);
@@ -491,6 +505,7 @@ impl SharePointEngine {
             let target = target_id.to_string();
             let src = src_root.clone();
             let cancel = req.cancel.clone();
+            let done = done.clone();
             handles.push(std::thread::spawn(move || loop {
                 if cancel.load(Ordering::Relaxed) {
                     break;
@@ -499,7 +514,8 @@ impl SharePointEngine {
                 let lp = format!("{src}\\{}", task.rel.replace('/', "\\"));
                 let _ = tx.send((EngineEvent::FileStarted { path: lp.clone(), size: task.size, cls: task.cls }, None));
                 match upload_one(&g, &st, &t, &target, &src, &task, &lp, &tx) {
-                    Ok(()) => {
+                    Ok(up) => {
+                        done.lock().push(Target { path: lp.clone(), size: task.size, data: up });
                         let _ = tx.send((EngineEvent::FileCompleted { path: lp.clone(), size: task.size }, Some(format!("Uploaded: {}", task.rel))));
                     }
                     Err(e) if e.is_cancelled() => break,
@@ -542,7 +558,8 @@ impl SharePointEngine {
         for h in handles {
             let _ = h.join();
         }
-        (ok, ok_b, bad, bad_b, req.cancel.load(Ordering::Relaxed))
+        let done = std::mem::take(&mut *done.lock());
+        (ok, ok_b, bad, bad_b, req.cancel.load(Ordering::Relaxed), done)
     }
 }
 
@@ -572,7 +589,7 @@ impl Read for ProgressReader {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn upload_one(g: &Graph, st: &SpState, t: &SpTarget, target_id: &str, src: &str, task: &Task, lp: &str, tx: &mpsc::Sender<(EngineEvent, Option<String>)>) -> GResult<()> {
+fn upload_one(g: &Graph, st: &SpState, t: &SpTarget, target_id: &str, src: &str, task: &Task, lp: &str, tx: &mpsc::Sender<(EngineEvent, Option<String>)>) -> GResult<Uploaded> {
     let io = |e: std::io::Error| GraphError::new("io", format!("Reading the local file failed: {e}"));
     let full = Path::new(src).join(task.rel.replace('/', "\\"));
     let md = std::fs::metadata(&full).map_err(io)?;
@@ -659,8 +676,72 @@ fn upload_one(g: &Graph, st: &SpState, t: &SpTarget, target_id: &str, src: &str,
         }
     }
     let id = item["id"].as_str().unwrap_or_default().to_string();
-    let _ = st.set_upload(drive, &key, &UploadRecord { item_id: id, local_size: size, local_mtime: mtime, etag: item["eTag"].as_str().unwrap_or_default().into() });
-    Ok(())
+    let _ = st.set_upload(drive, &key, &UploadRecord { item_id: id.clone(), local_size: size, local_mtime: mtime, etag: item["eTag"].as_str().unwrap_or_default().into() });
+    Ok(Uploaded { local: full, item_id: id, remote_hash: quick_xor_of(&item) })
+}
+
+/// What verification needs from one upload.
+struct Uploaded {
+    local: PathBuf,
+    item_id: String,
+    /// `file.hashes.quickXorHash` from the final upload (or PATCH) response, if SharePoint had it.
+    remote_hash: Option<String>,
+}
+
+fn quick_xor_of(item: &Value) -> Option<String> {
+    item["file"]["hashes"]["quickXorHash"].as_str().filter(|h| !h.is_empty()).map(str::to_string)
+}
+
+/// Compares each uploaded file's local QuickXorHash with SharePoint's. A missing remote hash
+/// is fetched once more; still missing means skipped. Nothing is downloaded.
+fn verify_uploads(g: &Graph, drive: &str, items: &[Target<Uploaded>], threads: usize, req: &EngineRequest, sink: &mut dyn EventSink) -> verify::Tally {
+    verify::run("quickXorHash", items, 1, threads, sink, &req.cancel, |t, ctx| {
+        let up = &t.data;
+        let mut h = quickxor::QuickXor::new();
+        if let Err(e) = ctx.read_file(&up.local, |b| h.update(b)) {
+            return Verdict::skipped(format!("Local file can't be read now: {e}"));
+        }
+        if h.length() != t.size {
+            return Verdict::skipped("Local file changed after it was uploaded");
+        }
+        let local = h.base64();
+        let remote = match &up.remote_hash {
+            Some(r) => r.clone(),
+            None => match g.item(drive, &up.item_id) {
+                Ok(v) => match quick_xor_of(&v) {
+                    Some(r) => r,
+                    None => return Verdict::skipped("SharePoint has no quickXorHash for this file yet"),
+                },
+                Err(e) if e.is_cancelled() => return Verdict::skipped("Cancelled"),
+                Err(e) => return Verdict::skipped(format!("Could not read the file's hash from SharePoint: {e}")),
+            },
+        };
+        if local == remote {
+            Verdict::matched()
+        } else if sharepoint_rewrites(&up.local) {
+            Verdict::skipped(
+                "SharePoint changed this Office document after upload (it writes library properties into the file), \
+                 so its hash can't be compared with the local copy",
+            )
+        } else {
+            Verdict::mismatch(format!("quickXorHash differs: local {local}, SharePoint {remote}"))
+        }
+    })
+}
+
+/// Office formats whose document properties SharePoint's parser can write into the stored file
+/// after upload ("property promotion"), which changes its size and hash. A hash difference on
+/// these is expected and reported as skipped, not as a mismatch.
+fn sharepoint_rewrites(path: &Path) -> bool {
+    const OFFICE: &[&str] = &[
+        "doc", "docx", "docm", "dot", "dotx", "dotm",
+        "xls", "xlsx", "xlsm", "xlsb", "xlt", "xltx", "xltm",
+        "ppt", "pptx", "pptm", "pot", "potx", "potm", "pps", "ppsx", "ppsm",
+        "vsd", "vsdx", "vsdm",
+    ];
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| OFFICE.iter().any(|o| o.eq_ignore_ascii_case(e)))
 }
 
 /// Display/identity string. Stable for the same job settings, so the run manager can
@@ -733,6 +814,14 @@ impl SyncEngine for SharePointEngine {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn office_documents_are_known_rewrites() {
+        assert!(sharepoint_rewrites(Path::new(r"C:\a\Plan.docx")));
+        assert!(sharepoint_rewrites(Path::new(r"C:\a\Budget.XLSX")));
+        assert!(!sharepoint_rewrites(Path::new(r"C:\a\drawing.dwg")));
+        assert!(!sharepoint_rewrites(Path::new(r"C:\a\docx")));
+    }
 
     #[test]
     fn server_path_is_decoded() {

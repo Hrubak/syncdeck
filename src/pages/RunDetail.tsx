@@ -7,6 +7,7 @@ import { Button, Card, Kpi, ModeBadge, StatusBadge } from "../components/ui";
 import { BytesChart, SpeedChart } from "../components/charts";
 import { ActionList } from "../components/ActionList";
 import { BreakdownCard, DeltaKpis, ErrorBanner, ExitFlags, FoldersCard, TotalsTable } from "../components/RunViews";
+import { VerifyCard } from "../components/VerifyCard";
 import { fmtDateTime, fmtDuration, fmtSpeed } from "../lib/format";
 import type { ActionClass, RunSummary } from "../lib/types";
 
@@ -22,7 +23,8 @@ export default function RunDetail() {
     api.getRun(runId).then(
       (r) => {
         setRun(r);
-        if (r.files.failed) setPicked(["failed"]);
+        if (r.verify?.filesMismatched) setPicked(["mismatch"]);
+        else if (r.files.failed) setPicked(["failed"]);
       },
       (e) => setErr(String(e)),
     );
@@ -32,7 +34,7 @@ export default function RunDetail() {
   if (!run) return <div className="p-7 text-fg-3">Loading…</div>;
 
   const isExec = run.kind === "execute";
-  const classes: ActionClass[] = ["new", "newer", "changed", "modified", "older", ...(run.mode === "mirror" || run.byClass.extra.files ? (["extra"] as ActionClass[]) : []), "failed"];
+  const classes: ActionClass[] = ["new", "newer", "changed", "modified", "older", ...(run.mode === "mirror" || run.byClass.extra.files ? (["extra"] as ActionClass[]) : []), "failed", ...(run.verify ? (["mismatch"] as ActionClass[]) : [])];
 
   return (
     <div>
@@ -66,6 +68,7 @@ export default function RunDetail() {
               <Kpi label="Failed files" icon={<FileText size={13} />} value={<span className={run.files.failed ? "text-crit" : ""}>{run.files.failed.toLocaleString()}</span>} color={run.files.failed ? "var(--s-crit)" : undefined} sub={run.files.failed ? "listed under Failed below" : "none"} />
               <Kpi label="Exit code" value={<span className="font-mono">{run.exitCode ?? "—"}</span>} sub={run.exitFlags.join(", ") || "—"} />
             </div>
+            {run.verify && <VerifyCard v={run.verify} />}
             <div className="grid grid-cols-2 gap-5">
               <Card title="Transfer speed">
                 <SpeedChart samples={run.speedSamples} avg={run.avgBps} />

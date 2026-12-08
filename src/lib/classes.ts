@@ -18,6 +18,7 @@ export const CLASS_META: Record<ActionClass, ClassMeta> = {
   failed: { label: "Failed", short: "FAIL", color: "var(--s-crit)", description: "Could not be copied" },
   newDir: { label: "New dir", short: "DIR+", color: "var(--c-new)", description: "Directory created" },
   extraDir: { label: "Extra dir", short: "DIR-", color: "var(--c-extra)", description: "Directory only in destination" },
+  mismatch: { label: "Mismatch", short: "HASH≠", color: "var(--s-crit)", description: "Copied, but the hash check after the copy found different content" },
 };
 
 export const CHART_CLASSES: ActionClass[] = ["new", "newer", "changed", "modified", "older", "extra"];

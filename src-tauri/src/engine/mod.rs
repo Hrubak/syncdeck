@@ -6,6 +6,7 @@
 pub mod robocopy;
 pub mod router;
 pub mod sharepoint;
+pub mod verify;
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
@@ -44,6 +45,23 @@ pub enum EngineEvent {
     Summary { dirs: Totals, files: Totals, bytes: Totals },
     /// The run could not proceed.
     Fatal(String),
+    /// Execute: post-copy verification of `files` copied files (`bytes` of file data) begins.
+    VerifyStarted { algorithm: &'static str, files: u64, bytes: u64 },
+    /// Execute: cumulative file bytes verified so far.
+    VerifyProgress { bytes: u64 },
+    /// Execute: verdict for one copied file (`path` as in `FileCompleted`).
+    Verified { path: String, size: u64, outcome: VerifyOutcome, message: Option<String> },
+}
+
+/// Result of verifying one copied file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VerifyOutcome {
+    /// Source and destination hashes are equal.
+    Match,
+    /// Hashes differ, or the destination is missing or unreadable. Fails the run.
+    Mismatch,
+    /// Not compared (no remote hash, source changed or unreadable). Does not fail the run.
+    Skipped,
 }
 
 pub trait EventSink: Send {

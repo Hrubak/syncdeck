@@ -31,6 +31,7 @@ reqwest = { version = "0.12", default-features = false, features = ["blocking", 
 percent-encoding = "2"
 sha2 = "0.10"
 base64 = "0.22"
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
 rand = "0.8"
 
 [target.'cfg(windows)'.dependencies]

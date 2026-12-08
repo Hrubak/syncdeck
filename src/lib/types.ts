@@ -15,7 +15,9 @@ export type ActionClass =
   | "failed"
   | "newDir"
   | "extraDir"
-  | "modified";
+  | "modified"
+  /** Copied, but post-copy verification found different content. */
+  | "mismatch";
 
 export const FILE_CLASSES: ActionClass[] = ["new", "newer", "changed", "modified", "older", "extra", "failed"];
 
@@ -41,6 +43,8 @@ export interface Options {
   waitSeconds: number;
   threads: number;
   logLevel: LogLevel;
+  /** Hash each copied file on both sides after the copy (robocopy: xxh3-128; SharePoint: quickXorHash). */
+  verifyAfterCopy: boolean;
 }
 
 export type ScheduleKind = "none" | "interval" | "daily";
@@ -176,6 +180,23 @@ export interface RunSummary {
   commandLine: string;
   error?: string | null;
   logPath?: string | null;
+  /** Post-copy verification; absent when the job does not verify. */
+  verify?: VerifySummary | null;
+}
+
+/** Post-copy verification totals. Bytes count file data once. */
+export interface VerifySummary {
+  algorithm: string;
+  filesTotal: number;
+  /** Hashes matched */
+  filesVerified: number;
+  /** Hashes differed or destination unreadable (fails the run) */
+  filesMismatched: number;
+  /** Not compared (no SharePoint hash yet, source changed or unreadable) */
+  filesSkipped: number;
+  bytesTotal: number;
+  bytesDone: number;
+  durationSec: number;
 }
 
 export interface ActionItem {
@@ -204,7 +225,7 @@ export interface Progress {
   runId: string;
   jobId: string;
   kind: RunKind;
-  phase: "starting" | "scanning" | "copying" | "finishing";
+  phase: "starting" | "scanning" | "copying" | "verifying" | "finishing";
   bytesDone: number;
   bytesTotal: number;
   filesDone: number;
@@ -225,6 +246,8 @@ export interface Progress {
   /** Totals of the last completed run with the same command line (for a scan %), if any. */
   expectedDirs: number | null;
   expectedFiles: number | null;
+  /** Set once post-copy verification starts. */
+  verify?: VerifySummary | null;
 }
 
 export interface RunFinished {
@@ -243,6 +266,7 @@ export const emptyClassStats = (): ClassStats => ({
   newDir: { files: 0, bytes: 0 },
   extraDir: { files: 0, bytes: 0 },
   modified: { files: 0, bytes: 0 },
+  mismatch: { files: 0, bytes: 0 },
 });
 
 export const emptyTotals = (): Totals => ({ total: 0, copied: 0, skipped: 0, mismatch: 0, failed: 0, extras: 0 });
@@ -268,6 +292,7 @@ export const defaultDraft = (): JobDraft => ({
     waitSeconds: 5,
     threads: 16,
     logLevel: "files",
+    verifyAfterCopy: false,
   },
   schedule: { kind: "none", intervalMinutes: 60, dailyTime: "22:00", days: [], enabled: false },
   sharepoint: null,

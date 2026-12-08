@@ -4,16 +4,22 @@
 //! lossless output: piped stdout with `/UNICODE` is a BOM followed by 8-bit console
 //! code-page text, which turns Japanese/emoji names into `?`. The log file is tailed
 //! while robocopy runs and fed to the streaming parser.
+//!
+//! With "Verify after copy", the files robocopy reports as copied are hashed (xxh3-128) on
+//! both sides once robocopy has exited (see `engine::verify`).
 
 pub mod args;
 pub mod parser;
 
+use std::collections::HashSet;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
+use super::verify::{self, Target, Verdict};
 use super::{EngineEvent, EngineOutcome, EngineRequest, EventSink, SyncEngine};
 use crate::model::{JobDraft, RunKind};
 use parser::{decode_stdout, Parser, Utf16Decoder};
@@ -60,6 +66,72 @@ impl SyncEngine for RobocopyEngine {
     }
 
     fn run(&self, req: &EngineRequest, sink: &mut dyn EventSink) -> EngineOutcome {
+        if req.kind != RunKind::Execute || !req.job.options.verify_after_copy {
+            return self.run_copy(req, sink);
+        }
+        let mut track = Track { inner: sink, copied: Vec::new(), failed: HashSet::new() };
+        let mut out = self.run_copy(req, &mut track);
+        let Track { inner: sink, copied, failed } = track;
+        // Verify what was copied unless the run was cancelled or robocopy hit a fatal error.
+        if out.cancelled || out.exit_code.is_none_or(|c| !(0..16).contains(&c)) {
+            return out;
+        }
+        let src_root = parser::norm_root(&args::clean_root(&req.job.source));
+        let dst_root = PathBuf::from(args::clean_root(&req.job.destination));
+        let mut seen = HashSet::new();
+        let items: Vec<Target<Option<PathBuf>>> = copied
+            .into_iter()
+            .filter(|(p, _)| !failed.contains(p) && seen.insert(p.clone()))
+            .map(|(path, size)| {
+                let dst = relative_to(&path, &src_root).map(|rel| dst_root.join(rel));
+                Target { path, size, data: dst }
+            })
+            .collect();
+        let o = &req.job.options;
+        let timestamps_copied = o.copy_attributes || o.copy_security;
+        let threads = o.threads.clamp(1, 4) as usize;
+        let tally = verify::run(verify::XXH3, &items, 2, threads, sink, &req.cancel, |t, ctx| match &t.data {
+            Some(dst) => verify::compare_local(Path::new(&t.path), dst, timestamps_copied, ctx),
+            None => Verdict::skipped("Path is outside the source folder"),
+        });
+        out.cancelled |= tally.cancelled;
+        let _ = verify::append_log(&req.log_path, &tally.log_lines(verify::XXH3));
+        out
+    }
+}
+
+/// Forwards events and remembers which files robocopy copied or failed (for verification).
+struct Track<'a> {
+    inner: &'a mut dyn EventSink,
+    copied: Vec<(String, u64)>,
+    failed: HashSet<String>,
+}
+
+impl EventSink for Track<'_> {
+    fn emit(&mut self, ev: EngineEvent) {
+        match &ev {
+            EngineEvent::FileCompleted { path, size } => self.copied.push((path.clone(), *size)),
+            EngineEvent::Failed { path, .. } => {
+                self.failed.insert(path.clone());
+            }
+            _ => {}
+        }
+        self.inner.emit(ev);
+    }
+    fn cancelled(&self) -> bool {
+        self.inner.cancelled()
+    }
+}
+
+/// `path` below `root` (a `norm_root`: lower-case, trailing backslash), compared case-insensitively.
+fn relative_to<'p>(path: &'p str, root: &str) -> Option<&'p str> {
+    let n = root.len();
+    let head = path.get(..n)?;
+    (head.to_lowercase() == root).then(|| &path[n..])
+}
+
+impl RobocopyEngine {
+    fn run_copy(&self, req: &EngineRequest, sink: &mut dyn EventSink) -> EngineOutcome {
         let mut out = EngineOutcome::default();
         if let Some(dir) = req.log_path.parent() {
             let _ = std::fs::create_dir_all(dir);

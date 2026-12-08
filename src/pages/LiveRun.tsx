@@ -6,6 +6,7 @@ import { liveForJob, useApp } from "../store/app";
 import { ScanProgress } from "../components/ScanProgress";
 import { PageHeader } from "../components/PageHeader";
 import { Button, Card, Empty, Kpi, ModeBadge, ProgressBar, StatusBadge } from "../components/ui";
+import { VerifyCard } from "../components/VerifyCard";
 import { BytesChart, SpeedChart } from "../components/charts";
 import { fmtBytes, fmtClock, fmtCount, fmtDuration, fmtSpeed, pct } from "../lib/format";
 import { CLASS_META } from "../lib/classes";
@@ -58,7 +59,7 @@ export default function LiveRun() {
 
   const v = pct(p.bytesDone, p.bytesTotal);
   const scanning = p.phase === "scanning" || p.phase === "starting";
-  const classes: ActionClass[] = job?.mode === "mirror" ? ["new", "newer", "changed", "modified", "older", "extra", "failed"] : ["new", "newer", "changed", "modified", "older", "failed"];
+  const classes: ActionClass[] = [...(job?.mode === "mirror" ? (["new", "newer", "changed", "modified", "older", "extra", "failed"] as ActionClass[]) : (["new", "newer", "changed", "modified", "older", "failed"] as ActionClass[])), ...(p.verify ? (["mismatch"] as ActionClass[]) : [])];
 
   return (
     <div>
@@ -83,6 +84,8 @@ export default function LiveRun() {
       <div className="p-7 space-y-5">
         {scanning ? (
           <ScanProgress p={p} title="Building copy plan (list-only scan)…" changes={{ files: p.filesTotal, bytes: p.bytesTotal }} mirror={job?.mode === "mirror"} showClasses={false} sharepoint={!!job?.sharepoint} />
+        ) : p.phase === "verifying" && p.verify ? (
+          <VerifyCard v={p.verify} live />
         ) : (
         <Card>
           <div className="flex items-end justify-between gap-6">

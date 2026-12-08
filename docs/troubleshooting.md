@@ -98,3 +98,25 @@ while Syncdeck is running.
 Each run writes a log at `%APPDATA%\com.syncdeck.app\logs\<job>\<run>.log`, also shown in the
 run's detail page. With logging set to *Changed files* or *Verbose*, every uploaded file is listed;
 errors are always listed.
+
+## Verification mismatch or skipped files
+
+Only jobs with **Verify after copy** turned on are checked. See [Verify after copy](verification.md).
+
+- **Run failed with "Verification failed: N files differ".** Open the run report, then the
+  **Mismatch** tab in Actions. Each row shows the source and destination hashes.
+  - Run the job again. If the file is copied again and then matches, the first copy was damaged
+    in transit.
+  - If the same file mismatches every time, check the destination's disk or share (SMART, NAS
+    scrub, event log), and anything that rewrites files after they land, such as antivirus or a
+    sync client.
+  - Local or UNC job with **Copy attributes & timestamps** off: a source file that changed while
+    the job ran also shows as a mismatch. Turn the option on so such files are reported as skipped.
+- **Office documents are skipped on a SharePoint job.** Expected. SharePoint writes its library
+  properties into Word, Excel, PowerPoint and Visio files after upload, so the stored copy no
+  longer matches the local file byte for byte. The run log says so for each file. The upload
+  itself succeeded.
+- **Other files are skipped on a SharePoint job.** SharePoint hadn't computed the file's QuickXorHash
+  yet. This is more likely right after large uploads. The file was uploaded; it just wasn't
+  compared. Syncdeck doesn't verify files that are already in sync, so it isn't checked on the
+  next run either.

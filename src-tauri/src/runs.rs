@@ -20,7 +20,7 @@ use chrono::{SecondsFormat, Utc};
 use parking_lot::Mutex;
 
 use crate::engine::robocopy::args::clean_root;
-use crate::engine::{EngineEvent, EngineOutcome, EngineRequest, EventSink, SyncEngine};
+use crate::engine::{EngineEvent, EngineOutcome, EngineRequest, EventSink, SyncEngine, VerifyOutcome};
 use crate::items::ItemStore;
 use crate::model::*;
 use crate::store::Store;
@@ -80,6 +80,10 @@ struct RunState {
     last_sample: (f64, u64),
     ema_bps: f64,
     copy_started: Option<Instant>,
+    /// When the engine moved on from copying to verifying (speed and average stop here).
+    copy_ended: Option<Instant>,
+    verify: Option<VerifySummary>,
+    verify_started: Option<Instant>,
     scan: ScanInfo,
 }
 
@@ -139,7 +143,20 @@ impl RunState {
             current_dir: self.scan.current_dir.clone(),
             expected_dirs: self.scan.expected_dirs,
             expected_files: self.scan.expected_files,
+            verify: self.verify_live(),
         }
+    }
+
+    fn verify_live(&self) -> Option<VerifySummary> {
+        let mut v = self.verify.clone()?;
+        v.duration_sec = self.verify_started.map(|t| t.elapsed().as_secs_f64()).unwrap_or(0.0);
+        Some(v)
+    }
+
+    /// Seconds from the first copied byte to the end of copying (verification excluded).
+    fn copy_secs(&self) -> Option<f64> {
+        let start = self.copy_started?;
+        Some(self.copy_ended.unwrap_or_else(Instant::now).saturating_duration_since(start).as_secs_f64())
     }
 
     fn sample(&mut self) {
@@ -235,6 +252,37 @@ impl RunState {
             }
             EngineEvent::Summary { dirs, files, bytes } => self.summary = Some((dirs, files, bytes)),
             EngineEvent::Fatal(_) => {}
+            EngineEvent::VerifyStarted { algorithm, files, bytes } => {
+                self.phase = "verifying";
+                self.copy_ended.get_or_insert_with(Instant::now);
+                self.verify_started = Some(Instant::now());
+                self.in_flight.clear();
+                self.current_file.clear();
+                self.current_size = 0;
+                self.current_pct = 0.0;
+                self.verify = Some(VerifySummary { algorithm: algorithm.into(), files_total: files, bytes_total: bytes, ..Default::default() });
+            }
+            EngineEvent::VerifyProgress { bytes } => {
+                if let Some(v) = &mut self.verify {
+                    v.bytes_done = v.bytes_done.max(bytes);
+                }
+            }
+            EngineEvent::Verified { path, size, outcome, message } => {
+                if let Some(v) = &mut self.verify {
+                    match outcome {
+                        VerifyOutcome::Match => v.files_verified += 1,
+                        VerifyOutcome::Mismatch => v.files_mismatched += 1,
+                        VerifyOutcome::Skipped => v.files_skipped += 1,
+                    }
+                }
+                if outcome == VerifyOutcome::Mismatch {
+                    self.items.push_with_message(ActionClass::Mismatch, &path, size, message.as_deref().unwrap_or(""));
+                    self.by_class.add(ActionClass::Mismatch, size);
+                    self.counts.inc(ActionClass::Mismatch);
+                }
+                self.current_file = path;
+                self.current_size = size;
+            }
         }
     }
 }
@@ -365,6 +413,9 @@ impl RunManager {
             last_sample: (0.0, 0),
             ema_bps: 0.0,
             copy_started: None,
+            copy_ended: None,
+            verify: None,
+            verify_started: None,
             scan: ScanInfo { expected_dirs: expected.map(|e| e.0), expected_files: expected.map(|e| e.1), ..Default::default() },
         }));
         let cancel = Arc::new(AtomicBool::new(false));
@@ -492,7 +543,7 @@ impl RunManager {
             let dirs = Totals { total: 0, copied: s.by_class.new_dir.files, skipped: 0, mismatch: 0, failed: 0, extras: s.by_class.extra_dir.files };
             (dirs, files, bytes)
         });
-        let copy_secs = s.copy_started.map(|c| c.elapsed().as_secs_f64()).unwrap_or(duration);
+        let copy_secs = s.copy_secs().unwrap_or(duration);
         let bytes_done = if s.kind == RunKind::Execute { s.bytes_done } else { 0 };
         let mut error = out.error.clone();
         if !out.warnings.is_empty() && status != RunStatus::Running {
@@ -529,6 +580,7 @@ impl RunManager {
             command_line: self.engine.command_line(&s.job, s.kind),
             error,
             log_path: Some(self.log_path(&s.job_id, &s.run_id).to_string_lossy().to_string()),
+            verify: s.verify_live(),
         }
     }
 
@@ -538,7 +590,7 @@ impl RunManager {
             s.sample();
             // final sample so the chart reaches the end
             if s.kind == RunKind::Execute {
-                let t = s.copy_started.map(|c| c.elapsed().as_secs_f64()).unwrap_or(0.0);
+                let t = s.copy_secs().unwrap_or(0.0);
                 let b = s.bytes_done as f64;
                 if s.samples.last().map(|x| x.t < t - 0.2).unwrap_or(true) && t > 0.0 {
                     let bps = s.ema_bps;
@@ -547,16 +599,28 @@ impl RunManager {
             }
             let duration = s.started.elapsed().as_secs_f64();
             let failed_files = s.summary.map(|(_, f, _)| f.failed).unwrap_or(s.by_class.failed.files);
+            let mismatched = s.verify.as_ref().map_or(0, |v| v.files_mismatched);
             let status = if out.cancelled || cancel.load(Ordering::Relaxed) {
                 RunStatus::Cancelled
             } else if out.error.is_some() && out.exit_code.map(|c| c >= 16 || c < 0).unwrap_or(true) {
+                RunStatus::Failed
+            } else if mismatched > 0 {
                 RunStatus::Failed
             } else if failed_files > 0 || out.exit_code.map(|c| c >= 8).unwrap_or(false) || !out.warnings.is_empty() {
                 RunStatus::Warning
             } else {
                 RunStatus::Success
             };
-            let summary = self.build_summary(&s, &out, duration, status);
+            let mut summary = self.build_summary(&s, &out, duration, status);
+            if mismatched > 0 {
+                let what = if mismatched == 1 { "1 file differs".to_string() } else { format!("{mismatched} files differ") };
+                let note = format!("Verification failed: {what} between source and destination (see Mismatch in Actions).");
+                summary.error = Some(match summary.error.take() {
+                    Some(e) => format!("{note}
+{e}"),
+                    None => note,
+                });
+            }
             let items = std::mem::replace(&mut s.items, ItemStore::new(0, [String::new(), String::new()]));
             (summary, items)
         };
@@ -626,6 +690,9 @@ fn clone_shell(s: &RunState) -> RunState {
         last_sample: (0.0, 0),
         ema_bps: 0.0,
         copy_started: None,
+        copy_ended: None,
+        verify: None,
+        verify_started: None,
         scan: ScanInfo { expected_dirs: s.scan.expected_dirs, expected_files: s.scan.expected_files, ..Default::default() },
     }
 }

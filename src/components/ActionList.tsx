@@ -159,9 +159,14 @@ export function ActionList({
                         <span className="h-2 w-2 rounded-full shrink-0" style={{ background: CLASS_META[it.cls].color }} />
                         {CLASS_META[it.cls].short}
                       </span>
-                      <span className="font-mono text-[11.5px] truncate selectable" title={it.message ? `${it.path}\nERROR ${it.error}: ${it.message}` : it.path}>
+                      <span className="font-mono text-[11.5px] truncate selectable" title={it.message ? `${it.path}\n${it.error != null ? `ERROR ${it.error}: ` : ""}${it.message}` : it.path}>
                         {it.path}
-                        {it.message && <span className="text-crit ml-2">ERROR {it.error}: {it.message}</span>}
+                        {it.message && (
+                          <span className="text-crit ml-2">
+                            {it.error != null && `ERROR ${it.error}: `}
+                            {it.message}
+                          </span>
+                        )}
                       </span>
                       <span className="num text-right text-fg-2">{it.cls === "newDir" || it.cls === "extraDir" ? "—" : fmtBytes(it.size)}</span>
                     </>

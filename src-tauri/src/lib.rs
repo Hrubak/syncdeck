@@ -11,12 +11,14 @@
 //!   permissions source share + NTFS permission report (read-only)
 //!   dfsr        DFS Replication health and backlog of a migration (read-only)
 //!   dfsn        DFS Namespace folder targets of a migration (read-only)
+//!   gpo         GPO drive maps still pointing at a migration's old server (read-only)
 //!   powershell local runner for fixed built-in scripts (JSON in/out)
 
 pub mod engine;
 pub mod items;
 pub mod dfsn;
 pub mod dfsr;
+pub mod gpo;
 pub mod migration;
 pub mod permissions;
 pub mod model;
@@ -317,6 +319,7 @@ pub fn run() {
             permissions::migration_permissions,
             dfsr::migration_dfsr_health,
             dfsn::migration_namespace_check,
+            gpo::migration_gpo_drive_check,
             smb_commands::smb_list,
             smb_commands::smb_save,
             smb_commands::smb_delete,

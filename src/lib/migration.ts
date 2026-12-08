@@ -68,7 +68,7 @@ export function seedJobWarnings(job: Job | null | undefined): string[] {
 export type StepState = "done" | "todo" | "blocked";
 
 export interface ChecklistStep {
-  key: "seed" | "dfsrHealthy" | "namespaceOnNewTarget" | "oldTargetRemoved";
+  key: "seed" | "dfsrHealthy" | "namespaceOnNewTarget" | "oldTargetRemoved" | "noOldDriveMaps";
   label: string;
   state: StepState;
   /** Manual steps show a tick box ("manual check" until the slice that automates them). */
@@ -119,6 +119,35 @@ export function namespaceSteps(m: Pick<Migration, "namespaceReport" | "namespace
   ];
 }
 
+/** Host of a UNC path (\\fs01\Projects -> "fs01"); "" when not UNC. */
+export function uncHost(p: string | null | undefined): string {
+  const s = (p ?? "").trim().replace(/\//g, "\\");
+  return s.startsWith("\\\\") ? (s.slice(2).split("\\").find(Boolean) ?? "") : "";
+}
+
+/**
+ * "No drive maps to old server": from the last GPO drive map check, unless the user forced it on
+ * or off. A check made for another old server or namespace folder than the migration has now
+ * does not count.
+ */
+export function gpoDriveStep(m: Pick<Migration, "gpoDriveReport" | "sourceShare" | "namespacePath" | "checklist">): ChecklistStep {
+  const r = m.gpoDriveReport;
+  const override = m.checklist.noOldDriveMapsOverride ?? null;
+  const stale = !!r && (uncHost(m.sourceShare).toLowerCase() !== r.oldServer.trim().toLowerCase() || normPath(r.namespacePath) !== normPath(m.namespacePath));
+  const when = r ? ` (checked ${new Date(r.checkedAt).toLocaleString()})` : "";
+  const warn = r && r.warnings.length > 0 ? ` ${r.warnings.length} map(s) with a variable path to check by hand.` : "";
+  let detail = !r
+    ? "Not checked yet: run the GPO drive map check"
+    : stale
+      ? "The source share or namespace folder changed since the last check: check again"
+      : r.noOldDriveMaps
+        ? `Last check: no enabled GPO drive map points at the old server${when}.${warn}`
+        : `Last check: ${r.reasons[0] ?? "not done"}${when}`;
+  if (override !== null) detail = `Forced ${override ? "done" : "not done"} by you. ${detail}`;
+  const auto = !!r && !stale && r.noOldDriveMaps;
+  return { key: "noOldDriveMaps", label: "No drive maps to old server", state: (override ?? auto) ? "done" : "todo", manual: false, override, detail };
+}
+
 export function checklist(m: Migration, job: Job | null | undefined, running = false): { steps: ChecklistStep[]; safeToRemoveOld: boolean; seed: SeedState } {
   const seed = seedState(m, job, running);
   const seedDone = seed.kind === "complete";
@@ -134,6 +163,7 @@ export function checklist(m: Migration, job: Job | null | undefined, running = f
     { key: "seed", label: "Seed complete", state: seedDone ? "done" : "todo", manual: false, detail: seedDetail[seed.kind] },
     dfsrStep(m),
     ...namespaceSteps(m),
+    gpoDriveStep(m),
   ];
   return { steps, safeToRemoveOld: steps.every((s) => s.state === "done"), seed };
 }

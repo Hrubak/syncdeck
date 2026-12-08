@@ -337,6 +337,7 @@ export interface MigrationChecklist {
   dfsrHealthyOverride?: boolean | null;
   namespaceOnNewTargetOverride?: boolean | null;
   oldTargetRemovedOverride?: boolean | null;
+  noOldDriveMapsOverride?: boolean | null;
 }
 
 export interface MigrationDraft {
@@ -361,6 +362,66 @@ export interface Migration extends MigrationDraft {
   dfsrHealth?: DfsrReport | null;
   /** Last DFS namespace check; written only by the check itself, kept on save. */
   namespaceReport?: NamespaceReport | null;
+  /** Last GPO drive map check; written only by the check itself, kept on save. */
+  gpoDriveReport?: GpoDriveReport | null;
+}
+
+// ---- GPO drive maps (migration slice 5). Mirrors model.rs. ----
+
+export type GpoErrorCode = "moduleMissing" | "sysvolUnreachable" | "queryFailed" | "scriptFailed";
+/** oldServer blocks unless disabled; namespace is fine; unresolved (%VAR%) is a warning. */
+export type GpoMapClass = "oldServer" | "namespace" | "unresolved" | "other";
+
+export interface GpoLink {
+  somPath: string;
+  somName: string;
+  enabled: boolean;
+  enforced: boolean;
+}
+
+export interface GpoDriveMap {
+  uid: string;
+  /** Without colon; empty = first available. */
+  letter: string;
+  /** C (create), R (replace), U (update), D (delete). */
+  action: string;
+  path: string;
+  label: string;
+  /** The item, or a collection it sits in, is disabled. */
+  disabled: boolean;
+  /** Item-level targeting present (not evaluated). */
+  itemLevelTargeting: boolean;
+  host: string;
+  class: GpoMapClass;
+  blocks: boolean;
+}
+
+export interface GpoDrives {
+  name: string;
+  id: string;
+  /** GpoStatus, e.g. AllSettingsEnabled, UserSettingsDisabled. */
+  status: string;
+  links: GpoLink[];
+  linksError?: string | null;
+  readError?: string | null;
+  maps: GpoDriveMap[];
+  /** User settings disabled: its maps never apply. */
+  userDisabled: boolean;
+}
+
+export interface GpoDriveReport {
+  computer: string;
+  domain?: string | null;
+  oldServer: string;
+  namespacePath: string;
+  error?: { code: GpoErrorCode; message: string } | null;
+  gpoCount: number;
+  driveGpoCount: number;
+  gpos: GpoDrives[];
+  noOldDriveMaps: boolean;
+  reasons: string[];
+  warnings: string[];
+  checkedAt: string;
 }
 
 // ---- DFS namespace folder targets (migration slice 4). Mirrors model.rs. ----

@@ -48,6 +48,9 @@ pub async fn smb_save(s: State<'_, AppState>, cred: SmbCredentialInput) -> R<Smb
         if all.iter().any(|c| c.root == root && Some(&c.id) != cred.id.as_ref()) {
             return Err(format!("{root} already has a saved credential"));
         }
+        if let Some(m) = smb::server_conflict(&all, &root, &username, cred.id.as_deref()) {
+            return Err(m);
+        }
         let id = match &cred.id {
             Some(id) if all.iter().any(|c| &c.id == id) => id.clone(),
             _ => format!("smb_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]),

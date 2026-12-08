@@ -44,10 +44,26 @@ pub fn error_message(code: u32, root: &str) -> String {
         53 | 67 => format!("Can't reach {root}"),
         1219 => {
             let server = root.trim_start_matches('\\').split('\\').next().unwrap_or(root);
-            format!(r"You already have a connection to {server} with different credentials. Close it (net use \\{server}\... /delete) or sign out, then retry.")
+            format!(r"Windows already has a connection to {server} under a different account (yours, or another saved credential). Close it (net use \\{server}\... /delete) or sign out, then retry.")
         }
         _ => format!("Could not connect to {root}: Windows error {code}"),
     }
+}
+
+/// Server part of a normalized root (`\\nas\share` -> `nas`).
+pub fn server_of(root: &str) -> String {
+    root.trim_start_matches('\\').split('\\').next().unwrap_or("").to_lowercase()
+}
+
+/// Windows allows one account per server per sign-in session (else error 1219). Returns a
+/// message when saving `username` for `root` would clash with another saved credential.
+pub fn server_conflict(creds: &[SmbCredential], root: &str, username: &str, editing: Option<&str>) -> Option<String> {
+    let server = server_of(&share_root(root)?);
+    creds
+        .iter()
+        .filter(|c| Some(c.id.as_str()) != editing && server_of(&c.root) == server && !c.username.eq_ignore_ascii_case(username.trim()))
+        .map(|c| format!("Windows allows one account per server: {} already uses {} for {}. Use the same account.", server, c.username, c.root))
+        .next()
 }
 
 pub fn password_target(id: &str) -> String {
@@ -62,10 +78,15 @@ pub trait Connector: Send + Sync {
 }
 
 /// Ref-counted connections Syncdeck holds, per share root.
+///
+/// Locking: `held` is only ever held briefly (never across network calls). Connecting and
+/// disconnecting one root is serialized by that root's `slots` lock, so a slow or dead
+/// server never blocks runs on other shares. Order is always slot -> held.
 pub struct Registry<C: Connector> {
     connector: C,
     /// root -> (guards alive, whether Syncdeck opened the connection)
     held: Mutex<HashMap<String, (usize, bool)>>,
+    slots: Mutex<HashMap<String, Arc<Mutex<()>>>>,
 }
 
 /// Keeps one share connected while alive.
@@ -76,7 +97,11 @@ pub struct Guard<C: Connector> {
 
 impl<C: Connector> Registry<C> {
     pub fn new(connector: C) -> Arc<Self> {
-        Arc::new(Registry { connector, held: Mutex::new(HashMap::new()) })
+        Arc::new(Registry { connector, held: Mutex::new(HashMap::new()), slots: Mutex::new(HashMap::new()) })
+    }
+
+    fn slot(&self, root: &str) -> Arc<Mutex<()>> {
+        self.slots.lock().entry(root.to_string()).or_default().clone()
     }
 
     /// Connects every share in `paths` that has a saved credential. Paths without one are
@@ -89,18 +114,30 @@ impl<C: Connector> Registry<C> {
             if out.iter().any(|g| g.root == root) {
                 continue;
             }
-            // Held across the connect so two runs can't both open the same share.
-            let mut held = self.held.lock();
-            if let Some(e) = held.get_mut(&root) {
-                e.0 += 1;
-            } else if self.connector.reachable(&root) {
-                held.insert(root.clone(), (1, false));
+            // Only one acquire/release of this root at a time; other roots proceed.
+            let slot = self.slot(&root);
+            let _connecting = slot.lock();
+            let server_held = {
+                let mut held = self.held.lock();
+                if let Some(e) = held.get_mut(&root) {
+                    e.0 += 1;
+                    drop(held);
+                    out.push(Guard { reg: self.clone(), root });
+                    continue;
+                }
+                let server = server_of(&root);
+                held.iter().any(|(r, e)| e.1 && server_of(r) == server)
+            };
+            // A share that opens only through a session Syncdeck holds on the same server
+            // must get its own connection, or releasing that session would cut it off.
+            let created = if !server_held && self.connector.reachable(&root) {
+                false
             } else {
                 let pass = password(&cred.id).ok_or_else(|| format!("No saved password for {root}"))?;
                 self.connector.connect(&root, &cred.username, &pass).map_err(|c| error_message(c, &root))?;
-                held.insert(root.clone(), (1, true));
-            }
-            drop(held);
+                true
+            };
+            self.held.lock().insert(root.clone(), (1, created));
             out.push(Guard { reg: self.clone(), root });
         }
         Ok(out)
@@ -109,6 +146,10 @@ impl<C: Connector> Registry<C> {
 
 impl<C: Connector> Drop for Guard<C> {
     fn drop(&mut self) {
+        // Serialize with acquires of this root so a new run can't see the share as
+        // reachable through the connection that is about to close.
+        let slot = self.reg.slot(&self.root);
+        let _busy = slot.lock();
         let mut held = self.reg.held.lock();
         let Some(e) = held.get_mut(&self.root) else { return };
         e.0 -= 1;
@@ -189,18 +230,67 @@ mod tests {
         fail: Option<u32>,
         connects: AtomicUsize,
         disconnects: AtomicUsize,
+        /// Roots connected through this fake: like Windows, a session makes every share
+        /// on that server reachable.
+        live: Mutex<Vec<String>>,
     }
     impl Connector for Fake {
-        fn reachable(&self, _: &str) -> bool {
-            self.reachable
+        fn reachable(&self, root: &str) -> bool {
+            self.reachable || self.live.lock().iter().any(|r| server_of(r) == server_of(root))
         }
-        fn connect(&self, _: &str, _: &str, _: &str) -> Result<(), u32> {
+        fn connect(&self, root: &str, _: &str, _: &str) -> Result<(), u32> {
+            if root.contains("slow") {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+            }
             self.connects.fetch_add(1, Ordering::SeqCst);
-            self.fail.map_or(Ok(()), Err)
+            self.fail.map_or(Ok(()), Err)?;
+            self.live.lock().push(root.to_string());
+            Ok(())
         }
-        fn disconnect(&self, _: &str) {
+        fn disconnect(&self, root: &str) {
             self.disconnects.fetch_add(1, Ordering::SeqCst);
+            self.live.lock().retain(|r| r != root);
         }
+    }
+
+    fn c(id: &str, root: &str, user: &str) -> SmbCredential {
+        SmbCredential { id: id.into(), root: root.into(), username: user.into(), has_password: true }
+    }
+
+    #[test]
+    fn slow_connect_does_not_block_other_shares() {
+        let r = Registry::new(Fake::default());
+        let creds = vec![c("s", r"\\slow\a", "u"), c("f", r"\\fast\b", "u")];
+        let (r2, c2) = (r.clone(), creds.clone());
+        let t = std::thread::spawn(move || r2.acquire(&c2, &[r"\\slow\a"], pw).map(|g| g.len()));
+        std::thread::sleep(std::time::Duration::from_millis(60));
+        let start = std::time::Instant::now();
+        let g = r.acquire(&creds, &[r"\\fast\b"], pw).unwrap();
+        assert!(start.elapsed() < std::time::Duration::from_millis(200), "waited {:?} behind another share", start.elapsed());
+        drop(g);
+        assert_eq!(t.join().unwrap(), Ok(1));
+    }
+
+    #[test]
+    fn same_server_second_share_connects_explicitly() {
+        let r = Registry::new(Fake::default());
+        let creds = vec![c("a", r"\\nas\a", r"NAS\x"), c("b", r"\\nas\b", r"NAS\x")];
+        let ga = r.acquire(&creds, &[r"\\nas\a"], pw).unwrap();
+        let gb = r.acquire(&creds, &[r"\\nas\b"], pw).unwrap();
+        // b must not ride on a's session: dropping a would pull it out from under b.
+        assert_eq!(r.connector.connects.load(Ordering::SeqCst), 2);
+        drop(ga);
+        drop(gb);
+        assert_eq!(r.connector.disconnects.load(Ordering::SeqCst), 2);
+    }
+
+    #[test]
+    fn one_account_per_server() {
+        let creds = vec![c("a", r"\\nas\a", r"NAS\x")];
+        assert!(server_conflict(&creds, r"\\NAS\b", r"NAS\y", None).unwrap().contains(r"NAS\x"));
+        assert_eq!(server_conflict(&creds, r"\\nas\b", r"nas\X", None), None);
+        assert_eq!(server_conflict(&creds, r"\\nas\a", r"NAS\y", Some("a")), None);
+        assert_eq!(server_conflict(&creds, r"\\other\a", r"NAS\y", None), None);
     }
 
     fn cred() -> Vec<SmbCredential> {
@@ -227,7 +317,7 @@ mod tests {
     fn error_messages() {
         assert_eq!(error_message(1326, r"\\nas\share"), r"Wrong username or password for \\nas\share");
         assert_eq!(error_message(53, r"\\nas\share"), r"Can't reach \\nas\share");
-        assert!(error_message(1219, r"\\nas\share").starts_with("You already have a connection to nas with different credentials."));
+        assert!(error_message(1219, r"\\nas\share").starts_with("Windows already has a connection to nas under a different account"));
         assert_eq!(error_message(5, r"\\nas\share"), r"Could not connect to \\nas\share: Windows error 5");
     }
 

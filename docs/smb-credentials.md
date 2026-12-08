@@ -36,12 +36,12 @@ DOMAIN\user** under the path.
 |---|---|
 | Wrong username or password for `\\server\share` | Windows error 1326 or 86. Edit the credential and retype the password. Check the account isn't locked or expired. |
 | Can't reach `\\server\share` | Windows error 53 or 67: the server name doesn't resolve, the share name is wrong, or the firewall blocks SMB (TCP 445). |
-| You already have a connection to `server` with different credentials | Windows error 1219: Windows allows one set of credentials per server per sign-in session. Run `net use` to list sessions, then `net use \\server\share /delete` (or sign out) and retry. Explorer windows open on that server also hold a session. |
+| Windows already has a connection to `server` under a different account | Windows error 1219: Windows allows one set of credentials per server per sign-in session. Run `net use` to list sessions, then `net use \\server\share /delete` (or sign out) and retry. Explorer windows open on that server also hold a session. |
 | No saved password for `\\server\share` | The password is missing from Credential Manager. Edit the credential and enter it again. |
 | Signed in, but `\\server\share` could not be opened | The account authenticated but has no share or NTFS access to that path. |
 
-The 1219 rule also applies across shares: two credentials on the same server must use the same
-account, or Windows rejects the second one.
+The 1219 rule also applies across shares: Windows allows one account per server, so Syncdeck
+won't save a second credential for the same server with a different username.
 
 ## Security
 

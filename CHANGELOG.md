@@ -6,6 +6,21 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Migrations** (new page in the sidebar) for moving a share from an old Windows file server
+  to a new one with DFS Replication. Run Syncdeck on the new server. A migration records the
+  source share, the target folder and an optional DFS namespace folder.
+  - **Create seed job** makes an ordinary robocopy job set up for DFSR pre-seeding
+    (`/E /COPY:DATSO /DCOPY:DAT /ZB /MT:64 /R:6 /W:5 /XD DfsrPrivate`), linked to the migration.
+  - **Cutover checklist**: Seed complete (from the seed job's last real run) → DFSR healthy →
+    Namespace on new target → Old target removed → **Safe to remove old server**. The last three
+    are manual ticks for now.
+  - Warns when the seed job is switched to Mirror or stops copying security, and that auditing
+    entries (SACLs) are not copied.
+  - **Prerequisites** check for the DFSR, DFSN and GroupPolicy PowerShell modules (RSAT). Shows
+    the install command for what is missing; never installs anything.
+  - See [File server migrations](docs/migration.md).
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

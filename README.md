@@ -56,8 +56,9 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
    - **Exit while a sync is running** asks first, then cancels the sync before quitting.
    - To make closing the window quit instead, turn off **Settings → Run in background when window is closed**.
 7. **History** keeps every run's totals, speed curve, failed items and log.
+8. **Migrations** (DFS file server moves): on the new server, add a migration, click **Create seed job**, run it, then work through the cutover checklist. See [File server migrations](docs/migration.md).
 
-More: [SharePoint setup](docs/sharepoint-setup.md) · [Network credentials](docs/smb-credentials.md) · [Verify after copy](docs/verification.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
+More: [File server migrations](docs/migration.md) · [SharePoint setup](docs/sharepoint-setup.md) · [Network credentials](docs/smb-credentials.md) · [Verify after copy](docs/verification.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
 
 ## Tips
 

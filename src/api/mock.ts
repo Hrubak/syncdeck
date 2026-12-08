@@ -1,5 +1,6 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { Migration, PrereqReport, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import { seedJobDraft } from "../lib/migration";
 import { shareRoot } from "../lib/smb";
 import {
   emptyClassStats,
@@ -638,6 +639,55 @@ export function createMockBackend(): Backend {
     },
     ...mockSharePoint(),
     ...mockSmb(),
+    async listMigrations() {
+      return migLoad();
+    },
+    async getMigration(id) {
+      const m = migLoad().find((x) => x.id === id);
+      if (!m) throw new Error("Migration not found");
+      return m;
+    },
+    async saveMigration(d) {
+      if (!d.name.trim()) throw new Error("Migration name is required");
+      if (!/^\\\\[^\\]+\\[^\\]+/.test(d.sourceShare.trim())) throw new Error("Source share must be a UNC path like \\\\oldfs\\Projects");
+      if (!d.targetPath.trim()) throw new Error("Target path is required");
+      const list = migLoad();
+      const now = new Date().toISOString();
+      const namespacePath = d.namespacePath?.trim() || null;
+      const existing = d.id ? list.find((x) => x.id === d.id) : undefined;
+      const m: Migration = existing ? { ...existing, ...d, namespacePath, id: existing.id, updatedAt: now } : { ...d, namespacePath, id: uid("mig"), createdAt: now, updatedAt: now };
+      migSave(existing ? list.map((x) => (x.id === m.id ? m : x)) : [...list, m]);
+      return m;
+    },
+    async deleteMigration(id) {
+      migSave(migLoad().filter((x) => x.id !== id));
+    },
+    async createSeedJob(migrationId) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      if (m.seedJobId && store.jobs.some((j) => j.job.id === m.seedJobId)) throw new Error("This migration already has a seed job");
+      const job = await backend.saveJob(seedJobDraft(m));
+      // Demo: a small, clean dataset so the seed run finishes quickly without failures.
+      rec(job.id).dataset = { seed: 90 + store.jobs.length, count: 6_000, mix: [0.96, 0.03, 0.01, 0, 0, 0] };
+      save(store);
+      const next = { ...m, seedJobId: job.id, updatedAt: new Date().toISOString() };
+      migSave(list.map((x) => (x.id === m.id ? next : x)));
+      return next;
+    },
+    async migrationPrereqs(): Promise<PrereqReport> {
+      await new Promise((r) => setTimeout(r, 600));
+      return {
+        isServer: true,
+        osCaption: "Microsoft Windows Server 2022 Standard (demo)",
+        modules: [
+          { name: "DFSR", installed: true, version: "2.0.0.0" },
+          { name: "DFSN", installed: true, version: "1.0.0.0" },
+          { name: "GroupPolicy", installed: false, version: null },
+        ],
+        installCommand: "Install-WindowsFeature GPMC",
+      };
+    },
     async getSettings() {
       const raw = localStorage.getItem("syncdeck.mock.settings");
       return { runInBackground: true, ...(raw ? JSON.parse(raw) : {}) };
@@ -734,6 +784,35 @@ function spChildren(st: SpMockState, folderId: string, webUrl: string): SpNode[]
     spSave(st);
   }
   return st.folders[folderId];
+}
+
+const MIG_KEY = "syncdeck.mock.migrations.v1";
+function migLoad(): Migration[] {
+  try {
+    const raw = localStorage.getItem(MIG_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    /* ignore */
+  }
+  const now = new Date().toISOString();
+  const demo: Migration[] = [
+    {
+      id: "mig_demo",
+      name: "Projects (FS01 → FS02)",
+      sourceShare: "\\\\fs01\\Projects",
+      targetPath: "D:\\Shares\\Projects",
+      namespacePath: "\\\\corp.local\\files\\Projects",
+      seedJobId: null,
+      checklist: { dfsrHealthy: false, namespaceOnNewTarget: false, oldTargetRemoved: false },
+      createdAt: now,
+      updatedAt: now,
+    },
+  ];
+  migSave(demo);
+  return demo;
+}
+function migSave(v: Migration[]) {
+  localStorage.setItem(MIG_KEY, JSON.stringify(v));
 }
 
 function mockSharePoint() {

@@ -539,3 +539,71 @@ impl Default for AppSettings {
         AppSettings { run_in_background: true }
     }
 }
+
+/// Manual ticks of the cutover checklist. "Seed complete" is derived from the linked job's
+/// last run (see `seedState` in src/lib/migration.ts), so it is not stored.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct MigrationChecklist {
+    /// Manual until the DFSR health check (slice 3).
+    pub dfsr_healthy: bool,
+    /// Manual until the namespace target view (slice 4).
+    pub namespace_on_new_target: bool,
+    pub old_target_removed: bool,
+}
+
+/// What the UI edits. Mirrors `MigrationDraft` in types.ts.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MigrationDraft {
+    /// Only read from the UI; the persisted id lives on `Migration`.
+    #[serde(default, skip_serializing)]
+    pub id: Option<String>,
+    pub name: String,
+    /// Old file server share, UNC (\oldfs\Projects).
+    pub source_share: String,
+    /// Folder on this (new) server that becomes the replicated folder.
+    pub target_path: String,
+    /// DFS namespace folder (\corp.local\files\Projects). Used by later slices.
+    #[serde(default)]
+    pub namespace_path: Option<String>,
+    /// Ordinary job that pre-seeds the target.
+    #[serde(default)]
+    pub seed_job_id: Option<String>,
+    #[serde(default)]
+    pub checklist: MigrationChecklist,
+}
+
+/// A file server migration (DFS based). Not a job type: it links one.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Migration {
+    #[serde(flatten)]
+    pub draft: MigrationDraft,
+    pub id: String,
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+/// One PowerShell module the migration tools need.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrereqModule {
+    pub name: String,
+    pub installed: bool,
+    #[serde(default)]
+    pub version: Option<String>,
+}
+
+/// Result of the prerequisites script (ps/prereqs.ps1).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PrereqReport {
+    pub is_server: bool,
+    #[serde(default)]
+    pub os_caption: Option<String>,
+    pub modules: Vec<PrereqModule>,
+    /// Line to run (elevated) for the missing modules; None when all are installed.
+    #[serde(default)]
+    pub install_command: Option<String>,
+}

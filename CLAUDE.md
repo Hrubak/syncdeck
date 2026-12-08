@@ -11,6 +11,7 @@ Windows desktop sync console. Tauri 2 (Rust) + React/TypeScript (Vite, Tailwind 
 - `src-tauri/src/tray.rs` tray menu, close-to-tray (setting `runInBackground`), pause (in-memory `AppState.paused`, event `schedules-paused`), exit. Single-instance plugin is registered first.
 - `src-tauri/src/migration.rs` DFS migrations (table `migrations`, seed job preset `seed_job_draft` mirrored in `src/lib/migration.ts`, which also holds the checklist logic). `powershell.rs` runs only built-in `src-tauri/src/ps/*.ps1` scripts; values go in as JSON via env `SYNCDECK_PS_PARAMS`, never spliced into script text.
 - `src-tauri/src/permissions.rs` + `ps/permissions.ps1` read-only share/NTFS report for a migration's source share; the script returns raw facts (SIDs, AD/local class, masks), Rust classifies principals and labels rights (unit-tested). UI: `components/PermissionsCard.tsx`, rules in `src/lib/permissions.ts`.
+- `src-tauri/src/dfsr.rs` + `ps/dfsr.ps1` read-only DFSR health/backlog of a migration's target folder (Get-only cmdlets; test forbids Set-/New-/Remove-/Add-/Update-Dfs*). Rust `finish` sets state, roles, backlog count (verbose `Count:` beats the 100-record cap) and verdict (threshold 50). Result stored on `Migration.dfsrHealth`; checklist step derived in `src/lib/migration.ts` with `checklist.dfsrHealthyOverride`. UI: `components/DfsrCard.tsx`.
 - `docs/` user docs (SharePoint setup, auth, troubleshooting). `CHANGELOG.md` Keep a Changelog.
 
 ## Commands

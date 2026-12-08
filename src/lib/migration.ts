@@ -73,7 +73,22 @@ export interface ChecklistStep {
   state: StepState;
   /** Manual steps show a tick box ("manual check" until the slice that automates them). */
   manual: boolean;
+  /** Derived steps that can be forced on or off: the current override (null = automatic). */
+  override?: boolean | null;
   detail?: string;
+}
+
+/**
+ * "DFSR healthy": the last DFSR check said Healthy, unless the user forced it on or off.
+ */
+export function dfsrStep(m: Pick<Migration, "dfsrHealth" | "checklist">): ChecklistStep {
+  const r = m.dfsrHealth;
+  const override = m.checklist.dfsrHealthyOverride ?? null;
+  const auto = !!r?.healthy;
+  const when = r ? ` (checked ${new Date(r.checkedAt).toLocaleString()})` : "";
+  let detail = !r ? "Not checked yet: run the DFS Replication check" : r.healthy ? `Last check: Healthy${when}` : `Last check: Not healthy${when}. ${r.reasons[0] ?? ""}`.trim();
+  if (override !== null) detail = `Forced ${override ? "done" : "not done"} by you. ${detail}`;
+  return { key: "dfsrHealthy", label: "DFSR healthy", state: (override ?? auto) ? "done" : "todo", manual: false, override, detail };
 }
 
 export function checklist(m: Migration, job: Job | null | undefined, running = false): { steps: ChecklistStep[]; safeToRemoveOld: boolean; seed: SeedState } {
@@ -90,7 +105,7 @@ export function checklist(m: Migration, job: Job | null | undefined, running = f
   const c = m.checklist;
   const steps: ChecklistStep[] = [
     { key: "seed", label: "Seed complete", state: seedDone ? "done" : "todo", manual: false, detail: seedDetail[seed.kind] },
-    { key: "dfsrHealthy", label: "DFSR healthy", state: c.dfsrHealthy ? "done" : "todo", manual: true, detail: "Manual check: backlog near zero, initial sync finished (Get-DfsrBacklog / DFS Management)" },
+    dfsrStep(m),
     { key: "namespaceOnNewTarget", label: "Namespace on new target", state: c.namespaceOnNewTarget ? "done" : "todo", manual: true, detail: "Manual check: the namespace folder has an enabled target on this server" },
     { key: "oldTargetRemoved", label: "Old target removed", state: c.oldTargetRemoved ? "done" : "todo", manual: true, detail: "Manual check: the old server's target is disabled or removed from the namespace" },
   ];

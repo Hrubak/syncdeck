@@ -343,13 +343,13 @@ mod tests {
             target_path: r"D:\Shares\Projects".into(),
             namespace_path: None,
             seed_job_id: Some("job_1".into()),
-            checklist: MigrationChecklist { dfsr_healthy: true, ..Default::default() },
+            checklist: MigrationChecklist { dfsr_healthy_override: Some(true), ..Default::default() },
         };
-        let m = Migration { draft, id: "mig_1".into(), created_at: "a".into(), updated_at: "a".into() };
+        let m = Migration { draft, id: "mig_1".into(), created_at: "a".into(), updated_at: "a".into(), dfsr_health: None };
         s.save_migration(&m).unwrap();
         let back = s.migration("mig_1").unwrap().unwrap();
         assert_eq!(back.draft.seed_job_id.as_deref(), Some("job_1"));
-        assert!(back.draft.checklist.dfsr_healthy);
+        assert_eq!(back.draft.checklist.dfsr_healthy_override, Some(true));
         assert_eq!(s.migrations().unwrap().len(), 1);
         s.delete_migration("mig_1").unwrap();
         assert!(s.migration("mig_1").unwrap().is_none());

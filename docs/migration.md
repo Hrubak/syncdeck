@@ -28,8 +28,8 @@ locally on that server: there is no agent and no PowerShell remoting.
    - **Target folder**: the folder on this server that becomes the replicated folder
      (`D:\Shares\Projects`).
    - **DFS namespace folder** (optional): for example `\\corp.local\files\Projects`. The
-     **DFS Namespace** check reads its targets, and the **GPO drive map** check treats maps
-     below it as fine.
+     **DFS Namespace** check reads its targets, and the **GPO Paths** check treats drive maps,
+     shortcuts and redirections below it as fine.
 2. **Create seed job.** This makes an ordinary job named `<migration> — DFSR pre-seed` and links
    it. You can open, preview and run it like any other job.
 3. **Run seed.** Preview first if you want to see what it will copy. Only a real run counts for
@@ -244,18 +244,21 @@ The check has been run only on a machine without the DFSN module ("module missin
 real namespace has been checked against Microsoft's documentation but **not yet against a live
 namespace**.
 
-## GPO drive map check
+## GPO Paths check
 
-The **GPO Drive Maps** card looks for Group Policy Preferences drive maps that still point at the
-old server. It is read-only: it never changes a GPO, a link or a file in SYSVOL. It needs no
-namespace folder, but uses it when set.
+The **GPO Paths** card looks for GPO settings that still point at the old server: Group Policy
+Preferences **drive maps**, GPP **shortcuts** (user and computer side) and **folder
+redirection**. It is read-only: it never changes a GPO, a link or a file in SYSVOL. It needs no
+namespace folder, but uses it when set. One run feeds two checklist steps: **No drive maps to old
+server** and **No redirects/shortcuts to old server**.
 
-For every GPO in the domain it reads the drive maps and shows the ones that matter, grouped by
-GPO: the GPO's name, status and links, then each map's drive letter, action (Create, Replace,
-Update, Delete), path, what it points at, and notes (item disabled, user settings disabled,
-item-level targeting, label).
+For every GPO in the domain it reads all three and shows the items that matter, grouped by GPO:
+the GPO's name, status and links, then one row per item: what it is (drive letter, shortcut
+name, redirected folder), action (Create, Replace, Update, Delete), path, what it points at, and
+notes (item disabled, user or computer settings disabled, item-level targeting, label, where a
+shortcut is created, which security group a redirection applies to).
 
-### What each map counts as
+### What each item counts as
 
 | Points at | When | Blocks the step |
 |---|---|---|
@@ -273,22 +276,46 @@ server and every GPO's drive maps could be read.
 - A GPO that is **not linked** still blocks: it can be linked again. Remove the map or disable it.
 - **Item-level targeting** is shown, not evaluated: a targeted map to the old server blocks.
 
+### Shortcuts and folder redirection
+
+Same rules as drive maps, with these differences:
+
+- **Shortcuts** count only when the target is a file system path. Shortcuts to a URL or a shell
+  object are ignored. User shortcuts follow the GPO's user settings; **computer shortcuts follow
+  its computer settings** (a GPO with computer settings disabled does not block them).
+- **Folder redirection** lists each redirected folder per security group ("everyone" or the
+  group name). Folders that follow their parent (Pictures under Documents), that go back to the
+  local profile, or that go to the user's home directory are ignored: they have no path of their
+  own. Redirection is a user setting, so a GPO with user settings disabled does not block.
+- **Local paths** are ignored for both: `C:\...`, or a path that starts with a variable that is
+  always local, such as `%ProgramFiles%`, `%USERPROFILE%` or `%DesktopDir%`. Other variables
+  (`%LOGONSERVER%`, `%HOMESHARE%`, `\\%HOMESERVER%\...`) are warnings.
+
+The step is done when no enabled shortcut or redirection points at the old server and every
+GPO's shortcut and redirection files could be read.
+
 A check made for another old server or namespace folder than the migration has now does not
-count: the checklist asks you to check again.
+count: the checklist asks you to check again. So does a check made before shortcuts and
+redirection were added (it covered drive maps only).
 
 ### How it reads the data
 
 - `Get-GPO -All` lists the GPOs (GroupPolicy module, GPMC).
-- Each GPO's `User\Preferences\Drives\Drives.xml` is read straight from
-  `\\<domain>\SYSVOL\<domain>\Policies\{GUID}\`. No GPO report is built for most GPOs.
-- `Get-GPOReport -ReportType Xml` runs only for GPOs with a relevant map, one at a time, to read
-  their links.
+- Each GPO's files are read straight from `\\<domain>\SYSVOL\<domain>\Policies\{GUID}\`. No GPO
+  report is built for most GPOs:
+  - `User\Preferences\Drives\Drives.xml` (drive maps);
+  - `User\Preferences\Shortcuts\Shortcuts.xml` and `Machine\Preferences\Shortcuts\Shortcuts.xml`;
+  - `User\Documents & Settings\fdeploy1.ini`, or `fdeploy.ini` when there is no `fdeploy1.ini`
+    (the same order Windows clients use, per Microsoft's MS-GPFR specification).
+- `Get-GPOReport -ReportType Xml` runs only for GPOs with a relevant item, one at a time, to read
+  their links. Security group SIDs in a redirection are resolved to names on this server.
 - Server names compare on the first DNS label, so `FS01` and `fs01.corp.local` match. IP
   addresses compare whole. DNS aliases (CNAMEs) and variables are not resolved.
 - The check can take up to two minutes in a large domain.
 
 Not checked: logon scripts (`net use`), drive maps users made themselves (persistent mappings on
-clients), folder redirection and shortcut preferences.
+clients), the AD home folder (`homeDirectory`) of user accounts, and shortcuts users made
+themselves.
 
 ### When something can't be read
 
@@ -297,15 +324,18 @@ clients), folder redirection and shortcut preferences.
   controller is reachable.
 - **GPOs can't be listed**: this server is not domain-joined, no domain controller answered, or
   the account has no rights. Run Syncdeck as a domain account.
-- **One GPO's drive maps can't be read**: shown on that GPO and blocks the step, because it may
-  hold a map to the old server.
-- **Links can't be read**: the GPO shows "links unknown"; its maps still count.
+- **One GPO's drive maps can't be read**: shown on that GPO and blocks the drive map step,
+  because it may hold a map to the old server.
+- **One GPO's shortcuts or redirection can't be read**: shown on that GPO and blocks the
+  redirects/shortcuts step only.
+- **Links can't be read**: the GPO shows "links unknown"; its items still count.
 
 ### Not tested against a real domain yet
 
 The check has been run only on a machine without the GroupPolicy module ("module missing").
 Reading real GPOs has been checked against Microsoft's documentation but **not yet against a live
-domain**.
+domain**. The home-directory redirection is recognised by a path starting with `%HOMESHARE%`;
+that encoding is not in Microsoft's specification and has not been confirmed on a real GPO.
 
 ## Cutover checklist
 
@@ -315,14 +345,14 @@ domain**.
 | **DFSR healthy** | Automatic: done when the last **DFS Replication** check said **Healthy**. Run the check again after changes; the step follows the last result. The **From last check / Force done / Force not done** menu overrides it. A tick from an earlier version becomes **Force done**. |
 | **Namespace on new target** | Automatic: done when the last **DFS Namespace** check found an online target on this server pointing at the target folder. Same override menu. A tick from an earlier version becomes **Force done**. |
 | **Old target removed** | Automatic: done when the last **DFS Namespace** check found no online target on the old server. Same override menu. A tick from an earlier version becomes **Force done**. |
-| **No drive maps to old server** | Automatic: done when the last **GPO drive map** check found no enabled drive map to the old server. Same override menu. Migrations made before this step show it as not done until you run the check. |
+| **No drive maps to old server** | Automatic: done when the last **GPO Paths** check found no enabled drive map to the old server. Same override menu. Migrations made before this step show it as not done until you run the check. |
+| **No redirects/shortcuts to old server** | Automatic: done when the last **GPO Paths** check found no enabled folder redirection or shortcut to the old server. Same override menu. A GPO check made before this step shows it as not done until you check again. |
 
-When all five are done, the page shows **Safe to remove old server**.
+When all six are done, the page shows **Safe to remove old server**.
 
 Deleting a migration only removes the migration record. The seed job and its history stay.
 
 ## Coming later
 
-Read-only reports first, then writes with preview and rollback: folder redirection and shortcut
-preferences in GPOs, and finally recreating the share, applying permissions and switching
+Writes with preview and rollback: recreating the share, applying permissions and switching
 namespace targets.

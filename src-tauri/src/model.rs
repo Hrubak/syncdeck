@@ -1,5 +1,7 @@
 //! Domain types shared with the UI (serde camelCase mirrors src/lib/types.ts).
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -542,8 +544,9 @@ impl Default for AppSettings {
 
 /// Overrides of the cutover checklist. Every step is derived: "Seed complete" from the linked
 /// job's last run, "DFSR healthy" from the last DFSR check, "Namespace on new target" and "Old
-/// target removed" from the last namespace check, "No drive maps to old server" from the last GPO
-/// drive map check (see `checklist` in src/lib/migration.ts).
+/// target removed" from the last namespace check, "No drive maps to old server" and "No
+/// redirects/shortcuts to old server" from the last GPO check (see `checklist` in
+/// src/lib/migration.ts).
 /// Each override is None (follow the check) or Some(v) (forced on or off by the user).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", from = "ChecklistStored")]
@@ -552,6 +555,7 @@ pub struct MigrationChecklist {
     pub namespace_on_new_target_override: Option<bool>,
     pub old_target_removed_override: Option<bool>,
     pub no_old_drive_maps_override: Option<bool>,
+    pub no_old_gpo_paths_override: Option<bool>,
 }
 
 /// Stored shape, including the earlier manual ticks (`dfsrHealthy` from slices 1-2,
@@ -564,6 +568,7 @@ struct ChecklistStored {
     namespace_on_new_target_override: Option<bool>,
     old_target_removed_override: Option<bool>,
     no_old_drive_maps_override: Option<bool>,
+    no_old_gpo_paths_override: Option<bool>,
     dfsr_healthy: bool,
     namespace_on_new_target: bool,
     old_target_removed: bool,
@@ -577,6 +582,7 @@ impl From<ChecklistStored> for MigrationChecklist {
             namespace_on_new_target_override: s.namespace_on_new_target_override.or(tick(s.namespace_on_new_target)),
             old_target_removed_override: s.old_target_removed_override.or(tick(s.old_target_removed)),
             no_old_drive_maps_override: s.no_old_drive_maps_override,
+            no_old_gpo_paths_override: s.no_old_gpo_paths_override,
         }
     }
 }
@@ -620,8 +626,8 @@ pub struct Migration {
     /// `save_migration` keeps it.
     #[serde(default)]
     pub namespace_report: Option<NamespaceReport>,
-    /// Last GPO drive map check (slice 5). Written only by `gpo::migration_gpo_drive_check`;
-    /// `save_migration` keeps it.
+    /// Last GPO check: drive maps (slice 5), shortcuts and folder redirection (slice 6). Written
+    /// only by `gpo::migration_gpo_drive_check`; `save_migration` keeps it.
     #[serde(default)]
     pub gpo_drive_report: Option<GpoDriveReport>,
 }
@@ -844,7 +850,7 @@ pub struct GpoError {
     pub message: String,
 }
 
-/// Where a drive map points, relative to the migration.
+/// Where a drive map, shortcut or folder redirection points, relative to the migration.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum GpoMapClass {
@@ -890,7 +896,55 @@ pub struct GpoDriveMap {
     pub blocks: bool,
 }
 
-/// A GPO with at least one drive map worth showing.
+/// One `<Shortcut>` item of a GPO's Shortcuts.xml (user or computer side).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GpoShortcut {
+    pub uid: String,
+    /// The item's name in GPMC.
+    pub name: String,
+    /// "user" or "machine".
+    pub side: String,
+    /// C (create), R (replace), U (update), D (delete).
+    pub action: String,
+    /// FILESYSTEM, URL or SHELL. Only FILESYSTEM targets count.
+    pub target_type: String,
+    pub target_path: String,
+    /// Where the shortcut is created (`%DesktopDir%\App`).
+    pub shortcut_path: String,
+    /// The item, or a collection it sits in, is disabled.
+    pub disabled: bool,
+    /// The item or its collection has item-level targeting (not evaluated).
+    pub item_level_targeting: bool,
+    // Set by `gpo::finish`:
+    pub host: String,
+    pub class: GpoMapClass,
+    pub blocks: bool,
+}
+
+/// One folder redirection to a path, per folder and security group (set by `gpo::finish` from
+/// fdeploy1.ini or fdeploy.ini). Follow-parent, local-profile, home-directory and "not
+/// configured" entries are not listed: they have no path of their own.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GpoRedirect {
+    /// Folder name (Documents, Desktop, AppData\Roaming...), or the raw id when unknown.
+    pub folder: String,
+    /// KNOWNFOLDERID (fdeploy1.ini) or the folder key (fdeploy.ini).
+    pub folder_id: String,
+    /// Security group the redirection applies to.
+    pub sid: String,
+    /// Group name, when the script could resolve the SID.
+    pub group: Option<String>,
+    pub path: String,
+    /// Raw redirection flags (MS-GPFR).
+    pub flags: u32,
+    pub host: String,
+    pub class: GpoMapClass,
+    pub blocks: bool,
+}
+
+/// A GPO with at least one drive map, shortcut or redirection worth showing.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GpoDrives {
@@ -903,13 +957,30 @@ pub struct GpoDrives {
     pub links_error: Option<String>,
     /// Drives.xml exists but could not be read.
     pub read_error: Option<String>,
+    /// Shortcuts.xml or the folder redirection file exists but could not be read.
+    pub path_errors: Vec<String>,
     pub maps: Vec<GpoDriveMap>,
+    pub shortcuts: Vec<GpoShortcut>,
+    /// Raw: fdeploy1.ini or fdeploy.ini, whichever the GPO has (clients prefer fdeploy1.ini).
+    pub redirect_file: Option<String>,
+    /// Raw: that file's text, only when it may hold a candidate path. Parsed by `gpo::finish`.
+    #[serde(skip_serializing)]
+    pub redirect_text: Option<String>,
+    /// Raw: SID -> DOMAIN\group, for the SIDs in `redirect_text`. Used by `gpo::finish`.
+    #[serde(skip_serializing)]
+    pub sid_names: BTreeMap<String, String>,
     // Set by `gpo::finish`:
-    /// User settings disabled (UserSettingsDisabled or AllSettingsDisabled): its maps never apply.
+    pub redirects: Vec<GpoRedirect>,
+    /// User settings disabled (UserSettingsDisabled or AllSettingsDisabled): its maps,
+    /// user shortcuts and redirections never apply.
     pub user_disabled: bool,
+    /// Computer settings disabled: its machine shortcuts never apply.
+    pub machine_disabled: bool,
 }
 
-/// Result of ps/gpo.ps1 plus the verdict from `gpo::finish`. Read-only.
+/// Result of ps/gpo.ps1 plus the verdicts from `gpo::finish`. Read-only. Holds two checklist
+/// steps: drive maps (`no_old_drive_maps`) and shortcuts plus folder redirection
+/// (`no_old_gpo_paths`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct GpoDriveReport {
@@ -921,10 +992,12 @@ pub struct GpoDriveReport {
     pub namespace_path: String,
     /// Fatal: nothing past this could be read.
     pub error: Option<GpoError>,
-    /// Raw: GPOs listed, and how many of them have a Drives.xml.
+    /// Raw: GPOs listed, and how many of them have a Drives.xml, a Shortcuts.xml, a redirection file.
     pub gpo_count: u64,
     pub drive_gpo_count: u64,
-    /// GPOs with a map to the old server, the namespace, an unresolved path, or a read error.
+    pub shortcut_gpo_count: u64,
+    pub redirect_gpo_count: u64,
+    /// GPOs with a path to the old server, the namespace, an unresolved path, or a read error.
     pub gpos: Vec<GpoDrives>,
     // Set by `gpo::finish`:
     /// No enabled map points at the old server and every Drives.xml was read.
@@ -932,6 +1005,13 @@ pub struct GpoDriveReport {
     pub reasons: Vec<String>,
     /// Enabled maps with an unresolved %VARIABLE% path.
     pub warnings: Vec<String>,
+    /// The report covers shortcuts and folder redirection. False on a report stored by slice 5.
+    pub paths_checked: bool,
+    /// No enabled shortcut or redirection points at the old server, and every file was read.
+    pub no_old_gpo_paths: bool,
+    pub path_reasons: Vec<String>,
+    /// Enabled shortcuts and redirections with an unresolved %VARIABLE% path.
+    pub path_warnings: Vec<String>,
     pub checked_at: String,
 }
 

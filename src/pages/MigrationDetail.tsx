@@ -6,12 +6,20 @@ import { api } from "../api";
 import { useApp } from "../store/app";
 import { PageHeader } from "../components/PageHeader";
 import { DfsrCard } from "../components/DfsrCard";
+import { NamespaceCard } from "../components/NamespaceCard";
 import { PermissionsCard } from "../components/PermissionsCard";
 import { PrereqCard } from "../components/PrereqCard";
 import { Button, Card, PathText, ProgressBar, StatusBadge } from "../components/ui";
-import { checklist, MS_PRESEED_COMMAND, seedJobWarnings } from "../lib/migration";
+import { checklist, MS_PRESEED_COMMAND, seedJobWarnings, type ChecklistStep } from "../lib/migration";
 import { fmtDateTime, pct } from "../lib/format";
 import type { Migration, MigrationChecklist } from "../lib/types";
+
+/** Checklist steps the user can force on or off, and the override each one stores. */
+const OVERRIDE_KEY: Partial<Record<ChecklistStep["key"], keyof MigrationChecklist>> = {
+  dfsrHealthy: "dfsrHealthyOverride",
+  namespaceOnNewTarget: "namespaceOnNewTargetOverride",
+  oldTargetRemoved: "oldTargetRemovedOverride",
+};
 
 export default function MigrationDetail() {
   const { id = "" } = useParams();
@@ -110,6 +118,8 @@ export default function MigrationDetail() {
 
         <DfsrCard migration={m} onChange={setM} />
 
+        <NamespaceCard migration={m} onChange={setM} />
+
         <Card title="Cutover checklist">
           <ol className="space-y-2.5">
             {c.steps.map((s, i) => (
@@ -122,24 +132,18 @@ export default function MigrationDetail() {
                   </div>
                   {s.detail && <div className="text-[12px] text-fg-2">{s.detail}</div>}
                 </div>
-                {s.key === "dfsrHealthy" && (
+                {OVERRIDE_KEY[s.key] && (
                   <select
                     className="text-[12px] bg-surface-3 rounded-md px-1.5 py-1 shrink-0"
                     value={s.override == null ? "auto" : s.override ? "on" : "off"}
                     disabled={busy}
-                    title="Follow the last DFS Replication check, or force this step"
-                    onChange={(e) => tick("dfsrHealthyOverride", e.target.value === "auto" ? null : e.target.value === "on")}
+                    title="Follow the last check, or force this step"
+                    onChange={(e) => tick(OVERRIDE_KEY[s.key]!, e.target.value === "auto" ? null : e.target.value === "on")}
                   >
                     <option value="auto">From last check</option>
                     <option value="on">Force done</option>
                     <option value="off">Force not done</option>
                   </select>
-                )}
-                {s.manual && (
-                  <label className="flex items-center gap-1.5 text-[12px] text-fg-2 shrink-0 cursor-pointer">
-                    <input type="checkbox" checked={s.state === "done"} disabled={busy} onChange={(e) => tick(s.key as keyof MigrationChecklist, e.target.checked)} />
-                    Done
-                  </label>
                 )}
               </li>
             ))}

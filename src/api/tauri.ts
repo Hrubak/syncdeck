@@ -61,6 +61,7 @@ export function createTauriBackend(): Backend {
     migrationPrereqs: () => invoke("migration_prereqs"),
     migrationPermissions: (migrationId, includeSubfolders) => invoke("migration_permissions", { migrationId, includeSubfolders }),
     migrationDfsrHealth: (migrationId) => invoke("migration_dfsr_health", { migrationId }),
+    migrationNamespaceCheck: (migrationId) => invoke("migration_namespace_check", { migrationId }),
     getSettings: () => invoke("get_settings"),
     saveSettings: (settings) => invoke("save_settings", { settings }),
     getSchedulesPaused: () => invoke("get_schedules_paused"),

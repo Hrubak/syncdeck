@@ -290,6 +290,17 @@ impl RunManager {
         }
     }
 
+    pub fn active_count(&self) -> usize {
+        self.active.lock().len()
+    }
+
+    /// Signals every active run to stop (Exit from the tray).
+    pub fn cancel_all(&self) {
+        for a in self.active.lock().values() {
+            a.cancel.store(true, Ordering::Relaxed);
+        }
+    }
+
     pub fn items_for(&self, run_id: &str) -> Option<Arc<Mutex<ItemStore>>> {
         self.memory.lock().iter().find(|(id, _)| id == run_id).map(|(_, s)| s.clone())
     }

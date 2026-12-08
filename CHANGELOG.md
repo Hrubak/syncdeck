@@ -6,6 +6,18 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Background mode.** Closing the window keeps Syncdeck running in the system tray, so scheduled
+  jobs keep firing. Clicking the tray icon opens the window again.
+  - Tray menu: **Open Syncdeck**, **Pause schedules**, **Exit**.
+  - **Pause schedules** stops scheduled jobs from starting. It is also on the new Settings page,
+    a banner with **Resume** shows while paused, and the pause resets when Syncdeck restarts.
+  - **Exit** while a sync is running asks first, then cancels the sync and quits.
+  - New **Settings** page with "Run in background when window is closed" (on by default). Turn it
+    off to make closing the window quit Syncdeck.
+- Starting Syncdeck while it is already running brings the running window forward, so schedules
+  never run twice.
+
 ### Changed
 - README: SharePoint is covered in the overview, features, known limitations and how a run works.
 

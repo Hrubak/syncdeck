@@ -37,6 +37,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
   - up to 8 parallel uploads in resumable 10 MiB chunks, automatic waits when SharePoint throttles, modified and created dates preserved
   - Office files that SharePoint rewrites after upload are not re-uploaded on every run
   - see [SharePoint setup](docs/sharepoint-setup.md)
+- **Background mode.** Closing the window keeps Syncdeck in the system tray, so scheduled jobs keep running. The tray menu has Open, Pause schedules and Exit. Starting Syncdeck again brings the running copy forward instead of starting a second scheduler.
 - **Light and dark themes**, following the system setting by default.
 
 ## User guide
@@ -48,7 +49,10 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
 3. **Filters and options.** Exclude lock and temp files, folders, hidden and system files. The command card shows exactly what will run.
 4. **Save & preview.** Nothing is copied. Check the classes (new, newer, changed, older, extra) and the **Failed** list: for SharePoint it shows names SharePoint would reject.
 5. **Execute sync.** Watch throughput, ETA and the current file live. A preview less than 30 minutes old is reused as the plan.
-6. **Schedule** the job if it should repeat. The app must be running for schedules to fire.
+6. **Schedule** the job if it should repeat. Closing the window keeps Syncdeck running in the tray, and schedules keep firing. To quit, use **Exit** in the tray menu.
+   - **Pause schedules** (tray menu or **Settings**) stops scheduled jobs from starting. Manual runs still work. A banner shows while paused, and the pause resets when Syncdeck restarts.
+   - **Exit while a sync is running** asks first, then cancels the sync before quitting.
+   - To make closing the window quit instead, turn off **Settings → Run in background when window is closed**.
 7. **History** keeps every run's totals, speed curve, failed items and log.
 
 More: [SharePoint setup](docs/sharepoint-setup.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
@@ -60,6 +64,7 @@ More: [SharePoint setup](docs/sharepoint-setup.md) · [Authentication and stored
   - In one real 11 TB share, this made 1.2 million identical files look changed.
   - Without the option, files take their permissions from the destination folder.
 - **Check the extras before running a mirror.** The preview lists every file and folder that the mirror will delete.
+- **Can't see the tray icon?** Windows 11 puts new tray icons in the overflow (the `^` arrow). Drag Syncdeck's icon onto the taskbar to keep it in view. Clicking the icon opens the window.
 - **Backup mode (`/ZB`) needs elevation.** Run Syncdeck as Administrator, or as a member of Backup Operators, for those jobs. See the known limitations.
 
 ## Screenshots
@@ -90,7 +95,7 @@ These were captured from the app running the real robocopy engine. The job copie
 - **Edits made in SharePoint are kept** while the local file is unchanged since Syncdeck uploaded it, so Office files rewritten by SharePoint aren't re-uploaded every run. Change the local file to push it again. See [Troubleshooting](docs/troubleshooting.md#office-files).
 - **The first SharePoint preview reads the whole library**, not only the target folder (Graph delta works on the library root). Later previews read only the changes.
 - **Junctions and symbolic links in a SharePoint job's source are not followed.**
-- **Schedules run only while the app is open.** Daily runs missed while the app was closed are not caught up. An overdue interval job runs shortly after the app starts.
+- **Schedules run only while Syncdeck is running**, either with the window open or in the tray. Syncdeck doesn't start with Windows, so after a sign-out or reboot it has to be started again. Daily runs missed while it wasn't running, or while schedules were paused, are not caught up. An overdue interval job runs shortly after the app starts or schedules resume.
 
 ---
 
@@ -115,7 +120,7 @@ The UI picks its backend automatically. Inside Tauri it uses the Rust engine. In
 src/                         React UI
   api/backend.ts             Backend interface (the only thing pages talk to)
   api/tauri.ts | mock.ts     Rust engine over invoke/events | in-browser simulation
-  pages/                     Dashboard, JobEditor, Preview, LiveRun, RunDetail, JobDetail, History
+  pages/                     Dashboard, JobEditor, Preview, LiveRun, RunDetail, JobDetail, History, Settings
   lib/updater.ts             update checks and install (tauri-plugin-updater)
 src-tauri/src/
   engine/mod.rs              SyncEngine trait + EngineEvent stream (engine-agnostic)
@@ -128,8 +133,9 @@ src-tauri/src/
   engine/robocopy/mod.rs     process runner: spawns robocopy, tails /UNILOG, feeds the parser
   runs.rs                    orchestration, live progress (4 Hz), speed samples, persistence
   items.rs                   compact in-memory action lists (1M+ rows, ~24 B + path each)
-  store.rs                   SQLite: jobs, run summaries, failed/extra items
-  scheduler.rs               interval/daily schedules
+  store.rs                   SQLite: jobs, run summaries, failed/extra items, app settings
+  scheduler.rs               interval/daily schedules (skips while paused)
+  tray.rs                    tray icon and menu, close-to-tray, pause, exit (cancels active runs)
   sp_commands.rs             Tauri commands for SharePoint connections and the picker
 ```
 

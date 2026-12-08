@@ -6,6 +6,7 @@
 //!   items     compact in-memory action lists (1M+ rows)
 //!   store     SQLite (jobs, runs, failed/extra items)
 //!   scheduler interval/daily scheduling
+//!   tray      tray icon, background mode, exit
 
 pub mod engine;
 pub mod items;
@@ -14,7 +15,9 @@ pub mod runs;
 pub mod scheduler;
 pub mod sp_commands;
 pub mod store;
+pub mod tray;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tauri::{AppHandle, Emitter as _, Manager, State};
@@ -30,7 +33,9 @@ pub struct AppState {
     pub(crate) store: Arc<Store>,
     pub(crate) runs: Arc<RunManager>,
     pub(crate) sp: Arc<engine::sharepoint::SharePointEngine>,
-    pub(crate) sign_in_cancel: Arc<std::sync::atomic::AtomicBool>,
+    pub(crate) sign_in_cancel: Arc<AtomicBool>,
+    /// Pause schedules (tray / Settings). In memory only: every start begins unpaused.
+    pub(crate) paused: Arc<AtomicBool>,
 }
 
 struct TauriEmitter(AppHandle);
@@ -189,6 +194,27 @@ fn command_line(s: State<AppState>, job: JobDraft, kind: RunKind) -> String {
 }
 
 #[tauri::command]
+fn get_settings(s: State<AppState>) -> AppSettings {
+    s.store.settings()
+}
+
+#[tauri::command]
+fn save_settings(s: State<AppState>, settings: AppSettings) -> R<AppSettings> {
+    s.store.save_settings(&settings)?;
+    Ok(settings)
+}
+
+#[tauri::command]
+fn get_schedules_paused(s: State<AppState>) -> bool {
+    s.paused.load(Ordering::Relaxed)
+}
+
+#[tauri::command]
+fn set_schedules_paused(app: AppHandle, paused: bool) {
+    tray::set_paused(&app, paused);
+}
+
+#[tauri::command]
 async fn validate_path(path: String) -> PathInfo {
     if path.trim().to_lowercase().starts_with("https://") {
         // SharePoint folders are checked by the picker and at run time.
@@ -215,6 +241,8 @@ async fn validate_path(path: String) -> PathInfo {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // First: a second launch only brings the running instance forward (one scheduler).
+        .plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| tray::show_main(app)))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
@@ -228,10 +256,13 @@ pub fn run() {
             let sp = Arc::new(engine::sharepoint::SharePointEngine::new(sp_state));
             let router = engine::router::EngineRouter { default: Arc::new(RobocopyEngine), sharepoint: sp.clone() };
             let runs = RunManager::new(Arc::new(router), store.clone(), Arc::new(TauriEmitter(app.handle().clone())), dir.join("logs"));
-            scheduler::spawn(store.clone(), runs.clone());
-            app.manage(AppState { store, runs, sp, sign_in_cancel: sp_commands::new_cancel() });
+            let paused = Arc::new(AtomicBool::new(false));
+            scheduler::spawn(store.clone(), runs.clone(), paused.clone());
+            app.manage(AppState { store, runs, sp, sign_in_cancel: sp_commands::new_cancel(), paused });
+            tray::build(app.handle())?;
             Ok(())
         })
+        .on_window_event(tray::on_window_event)
         .invoke_handler(tauri::generate_handler![
             list_jobs,
             get_job,
@@ -247,6 +278,10 @@ pub fn run() {
             read_log,
             command_line,
             validate_path,
+            get_settings,
+            save_settings,
+            get_schedules_paused,
+            set_schedules_paused,
             sp_commands::sp_list_profiles,
             sp_commands::sp_save_profile,
             sp_commands::sp_delete_profile,

@@ -3,6 +3,7 @@
 //! Daily slots fire only if they fall while the app is running (no catch-up burst after
 //! a restart). Interval jobs run when `last run + interval` has passed.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -74,12 +75,18 @@ pub fn decorate(store: &Store, mut job: Job) -> Job {
     job
 }
 
-pub fn spawn(store: Arc<Store>, runs: Arc<RunManager>) {
+/// `paused` (tray / Settings, in memory only): while set, nothing is started. Daily slots that
+/// pass while paused are skipped, not caught up on resume.
+pub fn spawn(store: Arc<Store>, runs: Arc<RunManager>, paused: Arc<AtomicBool>) {
     std::thread::spawn(move || {
         let mut last_tick = Local::now();
         loop {
             std::thread::sleep(Duration::from_secs(15));
             let now = Local::now();
+            if paused.load(Ordering::Relaxed) {
+                last_tick = now;
+                continue;
+            }
             let Ok(jobs) = store.jobs() else { continue };
             for job in jobs {
                 let s = &job.draft.schedule;

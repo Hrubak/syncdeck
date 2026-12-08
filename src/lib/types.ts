@@ -278,3 +278,9 @@ export interface FolderStat {
   bytes: number;
   files: number;
 }
+
+/** App-wide preferences. Mirrors `AppSettings` in model.rs. */
+export interface AppSettings {
+  /** Closing the window hides it to the tray; schedules keep running. */
+  runInBackground: boolean;
+}

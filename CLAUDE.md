@@ -5,7 +5,8 @@ Windows desktop sync console. Tauri 2 (Rust) + React/TypeScript (Vite, Tailwind 
 ## Layout
 - `src/` UI. Pages talk only to `api/backend.ts`; `api/tauri.ts` = Rust, `api/mock.ts` = in-browser demo (used by `npm run dev`).
 - `src-tauri/src/engine/` `SyncEngine` trait; `router.rs` picks per job: robocopy (local/UNC, default) or `sharepoint/` (Graph upload).
-- `src-tauri/src/runs.rs` orchestration/progress; `store.rs` jobs+runs DB; `sp_commands.rs` SharePoint Tauri commands.
+- `src-tauri/src/runs.rs` orchestration/progress; `store.rs` jobs+runs+settings DB; `sp_commands.rs` SharePoint Tauri commands.
+- `src-tauri/src/tray.rs` tray menu, close-to-tray (setting `runInBackground`), pause (in-memory `AppState.paused`, event `schedules-paused`), exit. Single-instance plugin is registered first.
 - `docs/` user docs (SharePoint setup, auth, troubleshooting). `CHANGELOG.md` Keep a Changelog.
 
 ## Commands

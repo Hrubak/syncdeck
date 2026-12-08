@@ -451,3 +451,17 @@ pub struct PathInfo {
     pub is_unc: bool,
     pub message: Option<String>,
 }
+
+/// App-wide preferences (stored in the `settings` table). Mirrors `AppSettings` in types.ts.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct AppSettings {
+    /// Closing the window hides it to the tray; schedules keep running.
+    pub run_in_background: bool,
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        AppSettings { run_in_background: true }
+    }
+}

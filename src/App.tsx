@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { HashRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { Activity, ArrowUpCircle, FolderSync, History, LayoutGrid, Moon, Plus, Sun } from "lucide-react";
+import { Activity, ArrowUpCircle, FolderSync, History, LayoutGrid, Moon, Plus, Settings as SettingsIcon, Sun } from "lucide-react";
 import { useApp, wireEvents } from "./store/app";
 import { api } from "./api";
 import Dashboard from "./pages/Dashboard";
@@ -11,6 +11,8 @@ import Preview from "./pages/Preview";
 import LiveRun from "./pages/LiveRun";
 import RunDetail from "./pages/RunDetail";
 import HistoryPage from "./pages/History";
+import SettingsPage from "./pages/Settings";
+import { PausedBanner } from "./components/PausedBanner";
 import { fmtSpeed } from "./lib/format";
 import { startUpdateChecks, useUpdater } from "./lib/updater";
 import { UpdateDialog } from "./components/UpdateDialog";
@@ -50,6 +52,7 @@ function Sidebar() {
         {item("/", <LayoutGrid size={15} />, "Jobs", true)}
         {item("/history", <History size={15} />, "History")}
         {item("/jobs/new", <Plus size={15} />, "New job")}
+        {item("/settings", <SettingsIcon size={15} />, "Settings")}
       </nav>
       <div className="px-4 pt-4 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-fg-3">Jobs</div>
       <div className="px-2 space-y-0.5 overflow-y-auto flex-1">
@@ -122,7 +125,7 @@ function Sidebar() {
 function Main() {
   const loc = useLocation();
   return (
-    <main className="flex-1 min-w-0 overflow-y-auto" key={loc.pathname}>
+    <main className="flex-1 min-h-0 min-w-0 overflow-y-auto" key={loc.pathname}>
       <Routes>
         <Route path="/" element={<Dashboard />} />
         <Route path="/history" element={<HistoryPage />} />
@@ -132,6 +135,7 @@ function Main() {
         <Route path="/jobs/:id/preview" element={<Preview />} />
         <Route path="/jobs/:id/run" element={<LiveRun />} />
         <Route path="/runs/:runId" element={<RunDetail />} />
+        <Route path="/settings" element={<SettingsPage />} />
       </Routes>
     </main>
   );
@@ -150,7 +154,10 @@ export default function App() {
     <HashRouter>
       <div className="flex h-full">
         <Sidebar />
-        <Main />
+        <div className="flex-1 min-w-0 flex flex-col">
+          <PausedBanner />
+          <Main />
+        </div>
       </div>
       <UpdateDialog />
     </HashRouter>

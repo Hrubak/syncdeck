@@ -10,6 +10,8 @@ interface AppState {
   live: Record<string, Progress>;
   /** Most recent finished event per job, for toasts/redirects */
   lastFinished: RunFinished | null;
+  /** Schedules paused from the tray or Settings (in memory in the backend). */
+  schedulesPaused: boolean;
   toggleTheme(): void;
   refreshJobs(): Promise<void>;
 }
@@ -20,6 +22,7 @@ export const useApp = create<AppState>((set, get) => ({
   loaded: false,
   live: {},
   lastFinished: null,
+  schedulesPaused: false,
   toggleTheme() {
     const next = get().theme === "dark" ? "light" : "dark";
     document.documentElement.classList.toggle("dark", next === "dark");
@@ -42,6 +45,8 @@ export function wireEvents() {
     runs.forEach((p) => (live[p.runId] = p));
     useApp.setState({ live });
   });
+  api.getSchedulesPaused().then((schedulesPaused) => useApp.setState({ schedulesPaused }));
+  api.onSchedulesPaused((schedulesPaused) => useApp.setState({ schedulesPaused }));
   api.onProgress((p) => {
     if (finishedRuns.has(p.runId)) return; // late event after completion
     useApp.setState((s) => ({ live: { ...s.live, [p.runId]: p } }));

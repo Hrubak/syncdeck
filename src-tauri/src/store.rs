@@ -8,7 +8,7 @@ use std::path::Path;
 use parking_lot::Mutex;
 use rusqlite::{config::DbConfig, params, Connection, OptionalExtension};
 
-use crate::model::{ActionClass, ActionItem, Job, RunKind, RunSummary};
+use crate::model::{ActionClass, ActionItem, AppSettings, Job, RunKind, RunSummary};
 
 pub struct Store {
     conn: Mutex<Connection>,
@@ -98,10 +98,30 @@ impl Store {
                 error INTEGER,
                 message TEXT
              );
-             CREATE INDEX IF NOT EXISTS run_items_run ON run_items(run_id, cls);",
+             CREATE INDEX IF NOT EXISTS run_items_run ON run_items(run_id, cls);
+             CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                json TEXT NOT NULL
+             );",
         )
         .map_err(e)?;
         Ok(Store { conn: Mutex::new(conn) })
+    }
+
+    /// App settings; defaults when never saved or unreadable.
+    pub fn settings(&self) -> AppSettings {
+        let c = self.conn.lock();
+        let s: Option<String> = c.query_row("SELECT json FROM settings WHERE key='app'", [], |r| r.get(0)).optional().ok().flatten();
+        s.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    pub fn save_settings(&self, settings: &AppSettings) -> R<()> {
+        let json = serde_json::to_string(settings).map_err(e)?;
+        self.conn
+            .lock()
+            .execute("INSERT INTO settings(key,json) VALUES('app',?1) ON CONFLICT(key) DO UPDATE SET json=excluded.json", [json])
+            .map_err(e)?;
+        Ok(())
     }
 
     pub fn save_job(&self, job: &Job) -> R<()> {
@@ -247,6 +267,16 @@ mod tests {
     fn job(id: &str) -> Job {
         let draft = crate::engine::robocopy::args::tests::job();
         Job { draft, id: id.into(), created_at: "a".into(), updated_at: "a".into(), last_run: None, last_preview: None, next_run_at: None }
+    }
+
+    #[test]
+    fn settings_default_then_round_trip() {
+        let s = Store::open_in_memory().unwrap();
+        assert!(s.settings().run_in_background, "background mode is on by default");
+        s.save_settings(&AppSettings { run_in_background: false }).unwrap();
+        assert!(!s.settings().run_in_background);
+        s.save_settings(&AppSettings { run_in_background: true }).unwrap();
+        assert!(s.settings().run_in_background);
     }
 
     /// The 2026-12-07 loss: the main file was still the one-page shell written when WAL mode

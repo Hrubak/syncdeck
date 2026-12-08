@@ -302,6 +302,8 @@ export function createMockBackend(): Backend {
   const progressSubs = new Set<(p: Progress) => void>();
   const finishedSubs = new Set<(f: RunFinished) => void>();
   const runDatasets = new Map<string, { jobId: string; failedUpTo?: number }>();
+  const pausedSubs = new Set<(paused: boolean) => void>();
+  let paused = false;
 
   const rec = (id: string) => {
     const r = store.jobs.find((j) => j.job.id === id);
@@ -609,6 +611,25 @@ export function createMockBackend(): Backend {
       return { exists: ok, isUnc, message: ok ? undefined : "Not a drive or UNC path" };
     },
     ...mockSharePoint(),
+    async getSettings() {
+      const raw = localStorage.getItem("syncdeck.mock.settings");
+      return { runInBackground: true, ...(raw ? JSON.parse(raw) : {}) };
+    },
+    async saveSettings(settings) {
+      localStorage.setItem("syncdeck.mock.settings", JSON.stringify(settings));
+      return settings;
+    },
+    async getSchedulesPaused() {
+      return paused;
+    },
+    async setSchedulesPaused(v) {
+      paused = v;
+      pausedSubs.forEach((cb) => cb(v));
+    },
+    onSchedulesPaused(cb): Unsubscribe {
+      pausedSubs.add(cb);
+      return () => pausedSubs.delete(cb);
+    },
     onProgress(cb): Unsubscribe {
       progressSubs.add(cb);
       return () => progressSubs.delete(cb);

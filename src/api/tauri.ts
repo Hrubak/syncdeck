@@ -49,6 +49,11 @@ export function createTauriBackend(): Backend {
     spDriveRoot: (profileId, driveId) => invoke("sp_drive_root", { profileId, driveId }),
     spListFolders: (profileId, driveId, itemId) => invoke("sp_list_folders", { profileId, driveId, itemId }),
     spCreateFolder: (profileId, driveId, parentId, name) => invoke("sp_create_folder", { profileId, driveId, parentId, name }),
+    getSettings: () => invoke("get_settings"),
+    saveSettings: (settings) => invoke("save_settings", { settings }),
+    getSchedulesPaused: () => invoke("get_schedules_paused"),
+    setSchedulesPaused: (paused) => invoke("set_schedules_paused", { paused }),
+    onSchedulesPaused: (cb) => sub<boolean>("schedules-paused", cb),
     onProgress: (cb) => sub<Progress>("run-progress", cb),
     onFinished: (cb) => sub<RunFinished>("run-finished", cb),
   };

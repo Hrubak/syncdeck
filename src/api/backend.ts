@@ -1,5 +1,5 @@
 import type { SpNode, SpProfile, SpProfileInput } from "../lib/types";
-import type { FolderStat, ItemPage, ItemQuery, Job, JobDraft, Progress, RunFinished, RunKind, RunSummary } from "../lib/types";
+import type { AppSettings, FolderStat, ItemPage, ItemQuery, Job, JobDraft, Progress, RunFinished, RunKind, RunSummary } from "../lib/types";
 
 export type Unsubscribe = () => void;
 
@@ -43,6 +43,14 @@ export interface Backend {
   spDriveRoot(profileId: string, driveId: string): Promise<SpNode>;
   spListFolders(profileId: string, driveId: string, itemId: string): Promise<SpNode[]>;
   spCreateFolder(profileId: string, driveId: string, parentId: string, name: string): Promise<SpNode>;
+
+  // App settings and schedule pause (pause is in memory only; resets on restart)
+  getSettings(): Promise<AppSettings>;
+  saveSettings(settings: AppSettings): Promise<AppSettings>;
+  getSchedulesPaused(): Promise<boolean>;
+  setSchedulesPaused(paused: boolean): Promise<void>;
+  /** Fires when pause changes from the tray menu or the UI. */
+  onSchedulesPaused(cb: (paused: boolean) => void): Unsubscribe;
 
   onProgress(cb: (p: Progress) => void): Unsubscribe;
   onFinished(cb: (f: RunFinished) => void): Unsubscribe;

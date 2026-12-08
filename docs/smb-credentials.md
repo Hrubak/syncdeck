@@ -42,6 +42,7 @@ DOMAIN\user** under the path.
 | Message | Cause and fix |
 |---|---|
 | Wrong username or password for `\\server\share` | Windows error 1326 or 86. Edit the credential and retype the password. Check the account isn't locked or expired. |
+| Wrong username or password … the NAS offered guest access instead | Windows error 1272. Many NAS units (Samba-based: Buffalo, older Synology/QNAP) treat an unknown account as a guest, and Windows 11 blocks guest logons. Check the account exists on the NAS and the username matches, e.g. `LS220D0F4\user` or just `user`. |
 | Can't reach `\\server\share` | Windows error 53 or 67: the server name doesn't resolve, the share name is wrong, or the firewall blocks SMB (TCP 445). |
 | Windows already has a connection to `server` under a different account | Windows error 1219: Windows allows one set of credentials per server per sign-in session. Run `net use` to list sessions, then `net use \\server\share /delete` (or sign out) and retry. Explorer windows open on that server also hold a session. |
 | No saved password for `\\server\share` | The password is missing from Credential Manager. Edit the credential and enter it again. |

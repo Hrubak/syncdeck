@@ -42,6 +42,8 @@ pub fn error_message(code: u32, root: &str) -> String {
     match code {
         1326 | 86 => format!("Wrong username or password for {root}"),
         53 | 67 => format!("Can't reach {root}"),
+        // ERROR_SMB_GUEST_LOGON_BLOCKED: Samba NAS fell back to guest for an unknown account.
+        1272 => format!("Wrong username or password for {root}: the NAS offered guest access instead, which Windows blocks. Check that the account exists on the NAS and the username is spelled as the NAS shows it."),
         1219 => {
             let server = root.trim_start_matches('\\').split('\\').next().unwrap_or(root);
             format!(r"Windows already has a connection to {server} under a different account (yours, or another saved credential). Close it (net use \\{server}\... /delete) or sign out, then retry.")
@@ -402,6 +404,8 @@ mod tests {
     fn error_messages() {
         assert_eq!(error_message(1326, r"\\nas\share"), r"Wrong username or password for \\nas\share");
         assert_eq!(error_message(53, r"\\nas\share"), r"Can't reach \\nas\share");
+        // Samba NAS maps an unknown account to guest; Windows then blocks the guest logon.
+        assert!(error_message(1272, r"\\nas\share").starts_with(r"Wrong username or password for \\nas\share: the NAS offered guest access instead"));
         assert!(error_message(1219, r"\\nas\share").starts_with("Windows already has a connection to nas under a different account"));
         assert_eq!(error_message(5, r"\\nas\share"), r"Could not connect to \\nas\share: Windows error 5");
     }

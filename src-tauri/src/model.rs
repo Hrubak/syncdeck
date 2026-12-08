@@ -542,7 +542,8 @@ impl Default for AppSettings {
 
 /// Overrides of the cutover checklist. Every step is derived: "Seed complete" from the linked
 /// job's last run, "DFSR healthy" from the last DFSR check, "Namespace on new target" and "Old
-/// target removed" from the last namespace check (see `checklist` in src/lib/migration.ts).
+/// target removed" from the last namespace check, "No drive maps to old server" from the last GPO
+/// drive map check (see `checklist` in src/lib/migration.ts).
 /// Each override is None (follow the check) or Some(v) (forced on or off by the user).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", from = "ChecklistStored")]
@@ -550,6 +551,7 @@ pub struct MigrationChecklist {
     pub dfsr_healthy_override: Option<bool>,
     pub namespace_on_new_target_override: Option<bool>,
     pub old_target_removed_override: Option<bool>,
+    pub no_old_drive_maps_override: Option<bool>,
 }
 
 /// Stored shape, including the earlier manual ticks (`dfsrHealthy` from slices 1-2,
@@ -561,6 +563,7 @@ struct ChecklistStored {
     dfsr_healthy_override: Option<bool>,
     namespace_on_new_target_override: Option<bool>,
     old_target_removed_override: Option<bool>,
+    no_old_drive_maps_override: Option<bool>,
     dfsr_healthy: bool,
     namespace_on_new_target: bool,
     old_target_removed: bool,
@@ -573,6 +576,7 @@ impl From<ChecklistStored> for MigrationChecklist {
             dfsr_healthy_override: s.dfsr_healthy_override.or(tick(s.dfsr_healthy)),
             namespace_on_new_target_override: s.namespace_on_new_target_override.or(tick(s.namespace_on_new_target)),
             old_target_removed_override: s.old_target_removed_override.or(tick(s.old_target_removed)),
+            no_old_drive_maps_override: s.no_old_drive_maps_override,
         }
     }
 }
@@ -616,6 +620,10 @@ pub struct Migration {
     /// `save_migration` keeps it.
     #[serde(default)]
     pub namespace_report: Option<NamespaceReport>,
+    /// Last GPO drive map check (slice 5). Written only by `gpo::migration_gpo_drive_check`;
+    /// `save_migration` keeps it.
+    #[serde(default)]
+    pub gpo_drive_report: Option<GpoDriveReport>,
 }
 
 // ---- DFSR health report (migration slice 3). Mirrors types.ts. ----
@@ -810,6 +818,120 @@ pub struct NamespaceReport {
     /// No online target on the old server.
     pub old_target_removed: bool,
     pub old_target_reasons: Vec<String>,
+    pub checked_at: String,
+}
+
+// ---- GPO drive maps (migration slice 5). Mirrors types.ts. ----
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GpoErrorCode {
+    /// The GroupPolicy PowerShell module (GPMC / RSAT) is not installed.
+    ModuleMissing,
+    /// The domain's SYSVOL Policies folder could not be opened.
+    SysvolUnreachable,
+    /// The GPOs could not be listed (not domain-joined, no DC, rights).
+    QueryFailed,
+    /// PowerShell itself failed or timed out.
+    #[default]
+    ScriptFailed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GpoError {
+    pub code: GpoErrorCode,
+    pub message: String,
+}
+
+/// Where a drive map points, relative to the migration.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GpoMapClass {
+    /// Host is the old server: blocks unless disabled.
+    OldServer,
+    /// Under the migration's namespace folder: fine.
+    Namespace,
+    /// Contains a %VARIABLE%: not resolved, warning only.
+    Unresolved,
+    /// Anything else: dropped by `gpo::finish`.
+    #[default]
+    Other,
+}
+
+/// A GPO link (Get-GPOReport `LinksTo`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GpoLink {
+    pub som_path: String,
+    pub som_name: String,
+    pub enabled: bool,
+    pub enforced: bool,
+}
+
+/// One `<Drive>` item of a GPO's Drives.xml.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GpoDriveMap {
+    pub uid: String,
+    /// Drive letter without colon; empty = first available.
+    pub letter: String,
+    /// C (create), R (replace), U (update), D (delete).
+    pub action: String,
+    pub path: String,
+    pub label: String,
+    /// The item, or a collection it sits in, is disabled.
+    pub disabled: bool,
+    /// The item or its collection has item-level targeting (not evaluated).
+    pub item_level_targeting: bool,
+    // Set by `gpo::finish`:
+    pub host: String,
+    pub class: GpoMapClass,
+    pub blocks: bool,
+}
+
+/// A GPO with at least one drive map worth showing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GpoDrives {
+    pub name: String,
+    pub id: String,
+    /// GpoStatus: AllSettingsEnabled, UserSettingsDisabled, ComputerSettingsDisabled, AllSettingsDisabled.
+    pub status: String,
+    pub links: Vec<GpoLink>,
+    /// Get-GPOReport failed, so the links are unknown.
+    pub links_error: Option<String>,
+    /// Drives.xml exists but could not be read.
+    pub read_error: Option<String>,
+    pub maps: Vec<GpoDriveMap>,
+    // Set by `gpo::finish`:
+    /// User settings disabled (UserSettingsDisabled or AllSettingsDisabled): its maps never apply.
+    pub user_disabled: bool,
+}
+
+/// Result of ps/gpo.ps1 plus the verdict from `gpo::finish`. Read-only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GpoDriveReport {
+    /// This server's computer name.
+    pub computer: String,
+    pub domain: Option<String>,
+    /// The migration's source share host and namespace folder when the check ran.
+    pub old_server: String,
+    pub namespace_path: String,
+    /// Fatal: nothing past this could be read.
+    pub error: Option<GpoError>,
+    /// Raw: GPOs listed, and how many of them have a Drives.xml.
+    pub gpo_count: u64,
+    pub drive_gpo_count: u64,
+    /// GPOs with a map to the old server, the namespace, an unresolved path, or a read error.
+    pub gpos: Vec<GpoDrives>,
+    // Set by `gpo::finish`:
+    /// No enabled map points at the old server and every Drives.xml was read.
+    pub no_old_drive_maps: bool,
+    pub reasons: Vec<String>,
+    /// Enabled maps with an unresolved %VARIABLE% path.
+    pub warnings: Vec<String>,
     pub checked_at: String,
 }
 

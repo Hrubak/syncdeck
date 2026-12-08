@@ -6,6 +6,7 @@ import { api } from "../api";
 import { useApp } from "../store/app";
 import { PageHeader } from "../components/PageHeader";
 import { DfsrCard } from "../components/DfsrCard";
+import { GpoDrivesCard } from "../components/GpoDrivesCard";
 import { NamespaceCard } from "../components/NamespaceCard";
 import { PermissionsCard } from "../components/PermissionsCard";
 import { PrereqCard } from "../components/PrereqCard";
@@ -19,6 +20,7 @@ const OVERRIDE_KEY: Partial<Record<ChecklistStep["key"], keyof MigrationChecklis
   dfsrHealthy: "dfsrHealthyOverride",
   namespaceOnNewTarget: "namespaceOnNewTargetOverride",
   oldTargetRemoved: "oldTargetRemovedOverride",
+  noOldDriveMaps: "noOldDriveMapsOverride",
 };
 
 export default function MigrationDetail() {
@@ -119,6 +121,8 @@ export default function MigrationDetail() {
         <DfsrCard migration={m} onChange={setM} />
 
         <NamespaceCard migration={m} onChange={setM} />
+
+        <GpoDrivesCard migration={m} onChange={setM} />
 
         <Card title="Cutover checklist">
           <ol className="space-y-2.5">

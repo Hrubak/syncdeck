@@ -1,5 +1,5 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, Migration, NamespaceReport, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, GpoDriveMap, GpoDriveReport, GpoDrives, Migration, NamespaceReport, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import { seedJobDraft } from "../lib/migration";
 import { shareRoot } from "../lib/smb";
 import {
@@ -656,8 +656,8 @@ export function createMockBackend(): Backend {
       const namespacePath = d.namespacePath?.trim() || null;
       const existing = d.id ? list.find((x) => x.id === d.id) : undefined;
       const m: Migration = existing
-        ? { ...existing, ...d, namespacePath, id: existing.id, dfsrHealth: existing.dfsrHealth ?? null, namespaceReport: existing.namespaceReport ?? null, updatedAt: now }
-        : { ...d, namespacePath, id: uid("mig"), dfsrHealth: null, namespaceReport: null, createdAt: now, updatedAt: now };
+        ? { ...existing, ...d, namespacePath, id: existing.id, dfsrHealth: existing.dfsrHealth ?? null, namespaceReport: existing.namespaceReport ?? null, gpoDriveReport: existing.gpoDriveReport ?? null, updatedAt: now }
+        : { ...d, namespacePath, id: uid("mig"), dfsrHealth: null, namespaceReport: null, gpoDriveReport: null, createdAt: now, updatedAt: now };
       migSave(existing ? list.map((x) => (x.id === m.id ? m : x)) : [...list, m]);
       return m;
     },
@@ -699,6 +699,15 @@ export function createMockBackend(): Backend {
       if (!m.namespacePath?.trim()) throw new Error("Set the DFS namespace folder on this migration first");
       await new Promise((r) => setTimeout(r, 800));
       const next: Migration = { ...m, namespaceReport: mockNamespace(m.sourceShare, m.targetPath, m.namespacePath), updatedAt: new Date().toISOString() };
+      migSave(list.map((x) => (x.id === m.id ? next : x)));
+      return next;
+    },
+    async migrationGpoDriveCheck(migrationId) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      await new Promise((r) => setTimeout(r, 1000));
+      const next: Migration = { ...m, gpoDriveReport: mockGpoDrives(m.sourceShare, m.namespacePath), updatedAt: new Date().toISOString() };
       migSave(list.map((x) => (x.id === m.id ? next : x)));
       return next;
     },
@@ -980,7 +989,70 @@ function mockNamespace(sourceShare: string, targetPath: string, namespacePath: s
   return { ...base, targets: [t(old, "old", true)], newTargetReasons: [`${ns} has no target on ${me}.`], oldTargetReasons: oldOnline };
 }
 
-const MIG_KEY = "syncdeck.mock.migrations.v3";
+/**
+ * Demo GPO drive map report (verdicts written out; the real app computes them in gpo.rs), keyed
+ * on the old server (source share host):
+ * - "nomodule…": GroupPolicy module missing;
+ * - "fs01…": maps through the namespace only, plus a disabled item and a GPO with user settings
+ *   disabled that still point at the old server (shown, not blocking), and a variable path
+ *   (warning);
+ * - "fs03…": enabled maps on the old server (blocks), one with item-level targeting;
+ * - anything else: clean, no relevant maps.
+ */
+function mockGpoDrives(sourceShare: string, namespacePath: string | null | undefined): GpoDriveReport {
+  const host = sourceShare.trim().replace(/^\\+/, "").split("\\")[0] || "fs01";
+  const ns = (namespacePath ?? "").trim();
+  const nsBase = ns.replace(/\\+$/, "") || "\\\\corp.local\\files\\Projects";
+  const base: GpoDriveReport = {
+    computer: "FS02", domain: "corp.local", oldServer: host, namespacePath: ns, gpoCount: 38, driveGpoCount: 4, gpos: [],
+    noOldDriveMaps: true, reasons: [], warnings: [], checkedAt: new Date().toISOString(),
+  };
+  const map = (letter: string, path: string, cls: GpoDriveMap["class"], extra: Partial<GpoDriveMap> = {}): GpoDriveMap => ({
+    uid: `{${letter}-${path}}`, letter, action: "U", path, label: "", disabled: false, itemLevelTargeting: false,
+    host: path.replace(/^\\+/, "").split("\\")[0], class: cls, blocks: false, ...extra,
+  });
+  const gpo = (name: string, maps: GpoDriveMap[], extra: Partial<GpoDrives> = {}): GpoDrives => ({
+    name, id: `${name.length}a1b2c3-0000-4000-8000-${name.length.toString().padStart(12, "0")}`, status: "AllSettingsEnabled",
+    links: [{ somPath: "corp.local/Staff", somName: "Staff", enabled: true, enforced: false }], maps, userDisabled: false, ...extra,
+  });
+  const h = host.toLowerCase();
+  if (h.startsWith("nomodule")) {
+    const message = "The GroupPolicy PowerShell module is not installed on this server. Install GPMC (see the Prerequisites card).";
+    return { ...base, domain: null, gpoCount: 0, driveGpoCount: 0, error: { code: "moduleMissing", message }, noOldDriveMaps: false, reasons: [message] };
+  }
+  if (h.startsWith("fs01")) {
+    const variable = "\\\\%HOMESERVER%\\Home$\\%USERNAME%";
+    return {
+      ...base,
+      gpos: [
+        gpo("Drive maps - Staff", [
+          map("P", nsBase, "namespace", { label: "Projects" }),
+          map("H", `\\\\${host}\\Home$\\%USERNAME%`, "oldServer", { disabled: true, action: "R" }),
+          map("U", variable, "unresolved"),
+        ]),
+        gpo("Legacy maps (retired)", [map("S", `\\\\${host}\\Shared`, "oldServer", { action: "C" })], { status: "UserSettingsDisabled", userDisabled: true, links: [] }),
+      ],
+      warnings: [`GPO "Drive maps - Staff" maps U: to ${variable}: the variable is not resolved, check it by hand.`],
+    };
+  }
+  if (h.startsWith("fs03")) {
+    const folder = sourceShare.trim().replace(/^\\+/, "").split("\\")[1] || "Finance";
+    const m1 = map("F", `\\\\${host}\\${folder}`, "oldServer", { blocks: true, label: folder });
+    const m2 = map("R", `\\\\${host}.corp.local\\Reports`, "oldServer", { blocks: true, itemLevelTargeting: true, action: "R" });
+    return {
+      ...base,
+      gpos: [
+        gpo(`Drive maps - ${folder}`, [m1], { links: [{ somPath: `corp.local/${folder}`, somName: folder, enabled: true, enforced: true }] }),
+        gpo("Drive maps - Managers", [m2], { linksError: "Could not read the links of Drive maps - Managers: The RPC server is unavailable.", links: [] }),
+      ],
+      noOldDriveMaps: false,
+      reasons: [`GPO "Drive maps - ${folder}" maps F: to ${m1.path}.`, `GPO "Drive maps - Managers" maps R: to ${m2.path}.`],
+    };
+  }
+  return base;
+}
+
+const MIG_KEY = "syncdeck.mock.migrations.v4";
 function migLoad(): Migration[] {
   try {
     const raw = localStorage.getItem(MIG_KEY);
@@ -997,9 +1069,10 @@ function migLoad(): Migration[] {
       targetPath: "D:\\Shares\\Projects",
       namespacePath: "\\\\corp.local\\files\\Projects",
       seedJobId: null,
-      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null },
+      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null },
       dfsrHealth: mockDfsr("\\\\fs01\\Projects", "D:\\Shares\\Projects"),
       namespaceReport: mockNamespace("\\\\fs01\\Projects", "D:\\Shares\\Projects", "\\\\corp.local\\files\\Projects"),
+      gpoDriveReport: mockGpoDrives("\\\\fs01\\Projects", "\\\\corp.local\\files\\Projects"),
       createdAt: now,
       updatedAt: now,
     },
@@ -1010,7 +1083,7 @@ function migLoad(): Migration[] {
       targetPath: "D:\\Shares\\Finance",
       namespacePath: "\\\\corp.local\\files\\Finance",
       seedJobId: null,
-      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null },
+      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null },
       dfsrHealth: mockDfsr("\\\\fs03\\Finance", "D:\\Shares\\Finance"),
       createdAt: now,
       updatedAt: now,

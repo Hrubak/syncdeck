@@ -68,6 +68,8 @@ export interface Backend {
   migrationDfsrHealth(migrationId: string): Promise<Migration>;
   /** Read-only DFS namespace folder target check; stores the result on the migration and returns it. */
   migrationNamespaceCheck(migrationId: string): Promise<Migration>;
+  /** Read-only GPO drive map check (maps to the old server); stores the result on the migration and returns it. */
+  migrationGpoDriveCheck(migrationId: string): Promise<Migration>;
 
   // App settings and schedule pause (pause is in memory only; resets on restart)
   getSettings(): Promise<AppSettings>;

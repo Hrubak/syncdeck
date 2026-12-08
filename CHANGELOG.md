@@ -13,7 +13,8 @@ All notable changes to Syncdeck are recorded here. The format follows
   - **Create seed job** makes an ordinary robocopy job set up for DFSR pre-seeding
     (`/E /COPY:DATSO /DCOPY:DAT /ZB /MT:64 /R:6 /W:5 /XD DfsrPrivate`), linked to the migration.
   - **Cutover checklist**: Seed complete (from the seed job's last real run) → DFSR healthy →
-    Namespace on new target → Old target removed → **Safe to remove old server**. Every step
+    Namespace on new target → Old target removed → No drive maps to old server → **Safe to remove
+    old server**. Every step
     after the seed follows its check, with **Force done / Force not done** to override it.
   - Warns when the seed job is switched to Mirror or stops copying security, and that auditing
     entries (SACLs) are not copied.
@@ -46,6 +47,16 @@ All notable changes to Syncdeck are recorded here. The format follows
     the folder can't be read. Never changes a namespace or share.
   - The **Namespace on new target** and **Old target removed** checklist steps now follow the last
     DFS Namespace check, with Force done / Force not done. Earlier manual ticks become Force done.
+  - **GPO Drive Maps** check on a migration (read-only): reads the Group Policy Preferences drive
+    maps of every GPO in the domain and lists those that point at the old server, at the
+    namespace folder, or at a path with a `%VARIABLE%`, with each GPO's status and links and each
+    map's letter, action, disabled flag and item-level targeting. An enabled map to the old
+    server blocks; a disabled item or a GPO with user settings disabled does not; a variable path
+    is a warning. Clear errors when the GroupPolicy module is missing, SYSVOL can't be reached or
+    the GPOs can't be listed. Never changes a GPO.
+  - New fifth checklist step **No drive maps to old server**, from the last GPO drive map check,
+    with Force done / Force not done. **Safe to remove old server** now needs all five steps;
+    existing migrations show the new step as not done until the check runs.
   - See [File server migrations](docs/migration.md).
 
 ## [0.5.0] - 2026-12-08

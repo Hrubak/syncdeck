@@ -38,6 +38,8 @@ pub enum Script {
     Dfsr,
     /// DFS namespace folder targets of a migration's namespace folder (read-only).
     Dfsn,
+    /// Group Policy Preferences drive maps that may point at the old server (read-only).
+    Gpo,
     /// Test only: returns `$SyncdeckParams` unchanged.
     #[cfg(test)]
     Echo,
@@ -53,6 +55,7 @@ impl Script {
             Script::Permissions => "permissions",
             Script::Dfsr => "dfsr",
             Script::Dfsn => "dfsn",
+            Script::Gpo => "gpo",
             #[cfg(test)]
             Script::Echo => "echo",
             #[cfg(test)]
@@ -66,6 +69,7 @@ impl Script {
             Script::Permissions => include_str!("ps/permissions.ps1"),
             Script::Dfsr => include_str!("ps/dfsr.ps1"),
             Script::Dfsn => include_str!("ps/dfsn.ps1"),
+            Script::Gpo => include_str!("ps/gpo.ps1"),
             #[cfg(test)]
             Script::Echo => "$SyncdeckParams | ConvertTo-Json -Depth 5 -Compress",
             #[cfg(test)]
@@ -167,7 +171,7 @@ mod tests {
     #[test]
     fn scripts_fit_the_command_line() {
         // Windows command lines are limited to 32767 characters.
-        for s in [Script::Prereqs, Script::Permissions, Script::Dfsr, Script::Dfsn] {
+        for s in [Script::Prereqs, Script::Permissions, Script::Dfsr, Script::Dfsn, Script::Gpo] {
             assert!(encode(&full_text(s)).len() < 30_000, "{} is too long", s.name());
         }
     }

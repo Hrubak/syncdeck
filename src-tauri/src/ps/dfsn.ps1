@@ -1,14 +1,27 @@
 # DFS Namespace folder targets for a migration's namespace folder (read-only).
-# Params: namespacePath (\\domain\root\folder).
+# Params: namespacePath (\\domain\root\folder); optional shareName (slice 8: the share a new
+# target would point at).
 # Only Get-* cmdlets: never changes a namespace, folder, target or share.
 # For targets on this server it also reads the local share's path (Get-SmbShare), so Rust can
 # check the target points at the migration's target folder. Rust interprets the raw facts (dfsn.rs).
+# It is also the read-only preview for namespace changes (dfsn/switch.rs).
 $p = $SyncdeckParams
 $ns = ([string]$p.namespacePath).Trim().TrimEnd('\')
 $me = $env:COMPUTERNAME
 function Get-ErrorText($err) { ($err.Exception.Message -split "`r?`n")[0] }
 
-$r = [ordered]@{ computer = $me; namespacePath = $ns; error = $null; folderState = $null; targets = @() }
+$fqdn = $null
+try { $fqdn = [string][System.Net.Dns]::GetHostEntry($me).HostName } catch { }
+$planned = $null
+$shareName = ([string]$p.shareName).Trim()
+if ($shareName) {
+    $planned = [ordered]@{ name = $shareName; path = $null; error = $null }
+    try { $planned.path = [string](Get-SmbShare -Name $shareName).Path }
+    catch { $planned.error = "No share $shareName on ${me}: " + (Get-ErrorText $_) }
+    $planned = [pscustomobject]$planned
+}
+
+$r = [ordered]@{ computer = $me; computerFqdn = $fqdn; namespacePath = $ns; error = $null; folderState = $null; targets = @(); plannedShare = $planned }
 function Out-Report { [pscustomobject]$r | ConvertTo-Json -Depth 5 -Compress }
 function Stop-Report([string]$code, [string]$msg) {
     $r.error = [pscustomobject]@{ code = $code; message = $msg }

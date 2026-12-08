@@ -10,7 +10,8 @@
 //!   migration DFS file server migrations (records, seed job preset, prerequisites)
 //!   permissions source share + NTFS permission report (read-only)
 //!   dfsr        DFS Replication health and backlog of a migration (read-only)
-//!   dfsn        DFS Namespace folder targets of a migration (read-only)
+//!   dfsn        DFS Namespace folder targets of a migration (read-only); dfsn::switch adds the
+//!               new target / takes the old one offline on confirm, with undo (slice 8)
 //!   gpo         GPO drive maps still pointing at a migration's old server (read-only)
 //!   share       share on the new server: read-only preview, create on confirm, rollback
 //!   powershell local runner for fixed built-in scripts (JSON in/out)
@@ -321,6 +322,9 @@ pub fn run() {
             permissions::migration_permissions,
             dfsr::migration_dfsr_health,
             dfsn::migration_namespace_check,
+            dfsn::switch::migration_namespace_plan,
+            dfsn::switch::migration_namespace_change,
+            dfsn::switch::migration_namespace_undo,
             gpo::migration_gpo_drive_check,
             share::migration_share_plan,
             share::migration_share_create,

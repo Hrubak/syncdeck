@@ -370,6 +370,72 @@ export interface Migration extends MigrationDraft {
   sharePlan?: SharePlan | null;
   /** The share Syncdeck created for this migration; rollback removes only this one. */
   shareAction?: ShareAction | null;
+  /** Last namespace change preview (read-only); written only by the namespace change commands, kept on save. */
+  namespacePlan?: NamespacePlan | null;
+  /** Namespace target changes Syncdeck made, oldest first; undo reads only this list. */
+  namespaceActions?: NamespaceAction[];
+}
+
+// ---- Namespace target changes (slice 8). Mirrors model.rs. ----
+
+export type NamespaceActionKind = "addTarget" | "bringOnline" | "takeOldOffline";
+
+export interface NamespaceActionTarget {
+  targetPath: string;
+  /** null for a target Syncdeck added. */
+  previousState?: string | null;
+  newState: string;
+}
+
+export interface NamespaceAction {
+  kind: NamespaceActionKind;
+  /** The server Syncdeck ran on. */
+  computer: string;
+  namespacePath: string;
+  targets: NamespaceActionTarget[];
+  fingerprint: string;
+  doneAt: string;
+  doneBy: string;
+  /** What undo would run, for display. */
+  undoCommands: string[];
+  undoneAt?: string | null;
+  undoneBy?: string | null;
+  undoNote?: string | null;
+}
+
+export interface PlannedShare {
+  name: string;
+  path?: string | null;
+  error?: string | null;
+}
+
+export interface NamespacePlan {
+  computer: string;
+  namespacePath: string;
+  oldServer: string;
+  targetPath: string;
+  shareName?: string | null;
+  reportCheckedAt: string;
+  /** Matches the old target's naming style (short name or DNS name). */
+  suggestedTargetPath: string;
+  newTargetPath: string;
+  /** "Online" or "Offline". */
+  newTargetState: string;
+  newTargetStateReason: string;
+  canAdd: boolean;
+  addBlockers: string[];
+  addCommand: string;
+  onlineTarget?: string | null;
+  canBringOnline: boolean;
+  onlineBlockers: string[];
+  onlineCommand: string;
+  oldOnlineTargets: string[];
+  canTakeOldOffline: boolean;
+  offlineBlockers: string[];
+  offlineCommands: string[];
+  notes: string[];
+  fingerprint: string;
+  checkedAt: string;
 }
 
 // ---- Share on the new server (slice 7). Mirrors model.rs. ----
@@ -600,6 +666,10 @@ export interface NamespaceReport {
   error?: { code: NamespaceErrorCode; message: string } | null;
   folderState?: string | null;
   targets: NamespaceTarget[];
+  /** This server's DNS name, when it resolves. */
+  computerFqdn?: string | null;
+  /** The share a namespace change would point at (slice 8 preview only). */
+  plannedShare?: PlannedShare | null;
   onNewTarget: boolean;
   newTargetReasons: string[];
   oldTargetRemoved: boolean;

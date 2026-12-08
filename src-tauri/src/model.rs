@@ -641,6 +641,117 @@ pub struct Migration {
     /// Written only by `share.rs`; `save_migration` keeps it.
     #[serde(default)]
     pub share_action: Option<ShareAction>,
+    /// Last namespace change preview (slice 8, read-only). Written only by `dfsn::switch`;
+    /// `save_migration` keeps it.
+    #[serde(default)]
+    pub namespace_plan: Option<NamespacePlan>,
+    /// Namespace target changes Syncdeck made (slice 8), oldest first. Undo reads only this list.
+    /// Written only by `dfsn::switch`; `save_migration` keeps it.
+    #[serde(default)]
+    pub namespace_actions: Vec<NamespaceAction>,
+}
+
+// ---- Namespace target changes (migration slice 8). Mirrors types.ts. ----
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NamespaceActionKind {
+    /// Added `\\this server\share` as a folder target.
+    #[default]
+    AddTarget,
+    /// Set an Offline target on this server Online.
+    BringOnline,
+    /// Set the old server's Online target(s) Offline.
+    TakeOldOffline,
+}
+
+/// One target a change touched, and its state before and after.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NamespaceActionTarget {
+    pub target_path: String,
+    /// None for a target Syncdeck added.
+    pub previous_state: Option<String>,
+    pub new_state: String,
+}
+
+/// A namespace change Syncdeck made. Undo touches only these targets, and only if they still
+/// look the way Syncdeck left them.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NamespaceAction {
+    pub kind: NamespaceActionKind,
+    /// The server Syncdeck ran on.
+    pub computer: String,
+    pub namespace_path: String,
+    pub targets: Vec<NamespaceActionTarget>,
+    /// The preview it applied.
+    pub fingerprint: String,
+    pub done_at: String,
+    /// Windows account that made the change (DOMAIN\user).
+    pub done_by: String,
+    /// What undo would run, for display.
+    pub undo_commands: Vec<String>,
+    pub undone_at: Option<String>,
+    pub undone_by: Option<String>,
+    /// Set when undo found nothing left to change, or skipped a target.
+    pub undo_note: Option<String>,
+}
+
+impl NamespaceAction {
+    /// Made and not undone.
+    pub fn active(&self) -> bool {
+        self.undone_at.is_none()
+    }
+}
+
+/// Raw from ps/dfsn.ps1 when a share name was given: that share on this server.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct PlannedShare {
+    pub name: String,
+    pub path: Option<String>,
+    pub error: Option<String>,
+}
+
+/// Preview of the namespace changes: built by `dfsn::switch::build_plan` from a fresh namespace
+/// check (stored as `Migration.namespace_report` at the same time). Read-only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct NamespacePlan {
+    pub computer: String,
+    pub namespace_path: String,
+    pub old_server: String,
+    pub target_path: String,
+    /// The share on this server: Syncdeck's share record, else the last share preview that found it.
+    pub share_name: Option<String>,
+    /// `checked_at` of the namespace check this plan was built from.
+    pub report_checked_at: String,
+    // Add the new target.
+    /// Matches the old target's naming style (short name or FQDN).
+    pub suggested_target_path: String,
+    /// What would be added (the suggestion, or the path the user typed).
+    pub new_target_path: String,
+    /// Online or Offline.
+    pub new_target_state: String,
+    pub new_target_state_reason: String,
+    pub can_add: bool,
+    pub add_blockers: Vec<String>,
+    pub add_command: String,
+    // Bring an Offline target on this server Online.
+    pub online_target: Option<String>,
+    pub can_bring_online: bool,
+    pub online_blockers: Vec<String>,
+    pub online_command: String,
+    // Take the old server's target(s) offline.
+    pub old_online_targets: Vec<String>,
+    pub can_take_old_offline: bool,
+    pub offline_blockers: Vec<String>,
+    pub offline_commands: Vec<String>,
+    pub notes: Vec<String>,
+    /// Changes when anything a change depends on changes; a change refuses a stale preview.
+    pub fingerprint: String,
+    pub checked_at: String,
 }
 
 // ---- Share on the new server (migration slice 7). Mirrors types.ts. ----
@@ -984,6 +1095,10 @@ pub struct NamespaceReport {
     /// Raw: the folder's state (Online, Offline).
     pub folder_state: Option<String>,
     pub targets: Vec<NamespaceTarget>,
+    /// Raw: this server's DNS name (fs02.corp.local), when it resolves.
+    pub computer_fqdn: Option<String>,
+    /// Raw: the share a change would point at, when the check was asked about one (slice 8).
+    pub planned_share: Option<PlannedShare>,
     // Set by `dfsn::finish`:
     /// An online target on this server points at the target folder.
     pub on_new_target: bool,

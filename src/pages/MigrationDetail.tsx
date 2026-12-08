@@ -8,6 +8,7 @@ import { PageHeader } from "../components/PageHeader";
 import { DfsrCard } from "../components/DfsrCard";
 import { GpoDrivesCard } from "../components/GpoDrivesCard";
 import { NamespaceCard } from "../components/NamespaceCard";
+import { NamespaceSwitchCard } from "../components/NamespaceSwitchCard";
 import { PermissionsCard } from "../components/PermissionsCard";
 import { PrereqCard } from "../components/PrereqCard";
 import { ShareCard } from "../components/ShareCard";
@@ -126,6 +127,8 @@ export default function MigrationDetail() {
         <DfsrCard migration={m} onChange={setM} />
 
         <NamespaceCard migration={m} onChange={setM} />
+
+        <NamespaceSwitchCard key={m.id} migration={m} onChange={setM} />
 
         <GpoDrivesCard migration={m} onChange={setM} />
 

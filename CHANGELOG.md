@@ -78,7 +78,22 @@ All notable changes to Syncdeck are recorded here. The format follows
     since the preview, if a share with that name or folder already exists, or if Syncdeck is not
     running as administrator. **Remove share** (rollback) removes only the share Syncdeck created,
     only if it still points at the same folder and nobody is connected or has a file open.
-    NTFS permissions and namespace targets are never changed.
+    NTFS permissions and namespace targets are never changed by this card.
+  - **Switch the namespace** card: the second step that changes anything. A read-only
+    **preview** reads the namespace folder and the share on this server, then offers three
+    changes, each with the exact PowerShell and its own confirm: **Add target** (this server's
+    share as a folder target, named like the old target: short name or DNS name, editable),
+    **Bring online**, and **Take old offline** (every Online target of the old server in one
+    action). A new target is added Online only when the last DFS Replication check is Healthy
+    and at most 24 hours old, otherwise Offline. Adding needs the share to exist on the target
+    folder (checked live); taking the old target offline needs a fresh check showing the new
+    target Online on the target folder. Checklist overrides never unlock a change. Each change
+    reads everything again and refuses if anything changed since the preview. **Undo** works
+    newest first and only on targets that still look the way Syncdeck left them, never leaving
+    the folder without an Online target. Access denied shows a clear error. After each change
+    the card reminds you that clients keep cached referrals (`dfsutil cache referral flush`).
+    Removing the old target, referral priority, namespace settings and anything on the old
+    server stay manual.
   - New checklist step **Share created on new server** (third of seven), done when the last
     preview found a share with that name on the target folder, created by Syncdeck or already
     there. Force done / Force not done override it. **Safe to remove old server** now needs all

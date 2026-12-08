@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { HashRouter, NavLink, Route, Routes, useLocation } from "react-router-dom";
 import clsx from "clsx";
-import { Activity, ArrowUpCircle, FolderSync, History, LayoutGrid, Moon, Plus, Settings as SettingsIcon, Sun } from "lucide-react";
+import { Activity, ArrowRightLeft, ArrowUpCircle, FolderSync, History, LayoutGrid, Moon, Plus, Settings as SettingsIcon, Sun } from "lucide-react";
 import { useApp, wireEvents } from "./store/app";
 import { api } from "./api";
 import Dashboard from "./pages/Dashboard";
@@ -12,6 +12,9 @@ import LiveRun from "./pages/LiveRun";
 import RunDetail from "./pages/RunDetail";
 import HistoryPage from "./pages/History";
 import SettingsPage from "./pages/Settings";
+import MigrationsPage from "./pages/Migrations";
+import MigrationEditor from "./pages/MigrationEditor";
+import MigrationDetail from "./pages/MigrationDetail";
 import { PausedBanner } from "./components/PausedBanner";
 import { fmtSpeed } from "./lib/format";
 import { startUpdateChecks, useUpdater } from "./lib/updater";
@@ -52,6 +55,7 @@ function Sidebar() {
         {item("/", <LayoutGrid size={15} />, "Jobs", true)}
         {item("/history", <History size={15} />, "History")}
         {item("/jobs/new", <Plus size={15} />, "New job")}
+        {item("/migrations", <ArrowRightLeft size={15} />, "Migrations")}
         {item("/settings", <SettingsIcon size={15} />, "Settings")}
       </nav>
       <div className="px-4 pt-4 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-fg-3">Jobs</div>
@@ -135,6 +139,10 @@ function Main() {
         <Route path="/jobs/:id/preview" element={<Preview />} />
         <Route path="/jobs/:id/run" element={<LiveRun />} />
         <Route path="/runs/:runId" element={<RunDetail />} />
+        <Route path="/migrations" element={<MigrationsPage />} />
+        <Route path="/migrations/new" element={<MigrationEditor />} />
+        <Route path="/migrations/:id" element={<MigrationDetail />} />
+        <Route path="/migrations/:id/edit" element={<MigrationEditor />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Routes>
     </main>

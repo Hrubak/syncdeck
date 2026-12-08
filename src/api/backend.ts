@@ -1,4 +1,5 @@
 import type { SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { Migration, MigrationDraft, PrereqReport } from "../lib/types";
 import type { AppSettings, FolderStat, ItemPage, ItemQuery, Job, JobDraft, Progress, RunFinished, RunKind, RunSummary } from "../lib/types";
 
 export type Unsubscribe = () => void;
@@ -50,6 +51,17 @@ export interface Backend {
   spDriveRoot(profileId: string, driveId: string): Promise<SpNode>;
   spListFolders(profileId: string, driveId: string, itemId: string): Promise<SpNode[]>;
   spCreateFolder(profileId: string, driveId: string, parentId: string, name: string): Promise<SpNode>;
+
+  // DFS file server migrations
+  listMigrations(): Promise<Migration[]>;
+  getMigration(id: string): Promise<Migration>;
+  saveMigration(m: MigrationDraft): Promise<Migration>;
+  /** Removes the migration record only; its seed job stays. */
+  deleteMigration(id: string): Promise<void>;
+  /** Creates the DFSR pre-seed job from the migration and links it. */
+  createSeedJob(migrationId: string): Promise<Migration>;
+  /** RSAT modules (DFSR, DFSN, GroupPolicy) on this machine; read-only. */
+  migrationPrereqs(): Promise<PrereqReport>;
 
   // App settings and schedule pause (pause is in memory only; resets on restart)
   getSettings(): Promise<AppSettings>;

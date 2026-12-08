@@ -1,0 +1,98 @@
+// DFS file server migration: seed job preset (mock side) and the cutover checklist.
+// The checklist is a pure function of the migration and its linked seed job, shared by the
+// real app and the mock backend.
+
+import { defaultDraft, type Job, type JobDraft, type Migration, type MigrationDraft, type RunSummary } from "./types";
+
+/** robocopy exit-code bit for a fatal error (nothing or not everything was copied). */
+export const ROBOCOPY_FATAL_BIT = 16;
+
+/** Microsoft's DFSR pre-seed command; shown in the UI next to what the job actually runs. */
+export const MS_PRESEED_COMMAND = "robocopy <source> <target> /E /B /COPYALL /R:6 /W:5 /MT:64 /XD DfsrPrivate";
+
+/**
+ * Seed job preset. Must match `seed_job_draft` in src-tauri/src/migration.rs (the real app
+ * builds the job there; this copy is for the mock backend).
+ * Maps to /E /COPY:DATSO /DCOPY:DAT /ZB /MT:64 /R:6 /W:5 /XD DfsrPrivate. Missing vs /COPYALL: U (auditing).
+ */
+export function seedJobDraft(m: MigrationDraft): JobDraft {
+  const d = defaultDraft();
+  return {
+    ...d,
+    name: `${m.name.trim()} — DFSR pre-seed`,
+    source: m.sourceShare.trim(),
+    destination: m.targetPath.trim(),
+    mode: "copy",
+    filters: { includeMasks: [], excludeFiles: [], excludeDirs: ["DfsrPrivate"], excludeHidden: false, excludeSystem: false, excludeSystemFolders: false },
+    options: { copyAttributes: true, copySecurity: true, backupMode: true, retries: 6, waitSeconds: 5, threads: 64, logLevel: "files", verifyAfterCopy: false },
+    schedule: { ...d.schedule, kind: "none", enabled: false },
+    sharepoint: null,
+  };
+}
+
+export type SeedState =
+  | { kind: "noJob" }
+  | { kind: "jobMissing" }
+  | { kind: "neverRun" }
+  | { kind: "running" }
+  | { kind: "incomplete"; reason: string; run: RunSummary }
+  | { kind: "complete"; run: RunSummary };
+
+/**
+ * Seed complete = the seed job's last real run (not a preview) has status success or warning,
+ * 0 failed files, and an exit code without the fatal bit (16).
+ */
+export function seedState(m: Pick<Migration, "seedJobId">, job: Job | null | undefined, running = false): SeedState {
+  if (!m.seedJobId) return { kind: "noJob" };
+  if (!job) return { kind: "jobMissing" };
+  if (running) return { kind: "running" };
+  const run = job.lastRun;
+  if (!run || run.kind !== "execute") return { kind: "neverRun" };
+  if (run.status !== "success" && run.status !== "warning") return { kind: "incomplete", reason: `Last run ${run.status}`, run };
+  if (run.byClass.failed.files > 0) return { kind: "incomplete", reason: `${run.byClass.failed.files.toLocaleString()} file(s) failed to copy`, run };
+  if (run.exitCode != null && (run.exitCode & ROBOCOPY_FATAL_BIT) !== 0) return { kind: "incomplete", reason: `Fatal error (exit code ${run.exitCode})`, run };
+  return { kind: "complete", run };
+}
+
+/** Things about the linked job that break a clean DFSR pre-seed. The SACL gap is always listed separately. */
+export function seedJobWarnings(job: Job | null | undefined): string[] {
+  if (!job) return [];
+  const w: string[] = [];
+  if (job.mode === "mirror") w.push("The seed job is set to Mirror. Pre-seeding must use Copy mode; Mirror deletes files on the target that are not on the source.");
+  if (!job.options.copySecurity) w.push("Copy security is off. DFSR will see a hash mismatch on every file and replicate everything again.");
+  if (!job.filters.excludeDirs.some((d) => d.toLowerCase() === "dfsrprivate")) w.push("DfsrPrivate is not excluded.");
+  if (job.sharepoint) w.push("The seed job targets SharePoint, not a folder on this server.");
+  return w;
+}
+
+export type StepState = "done" | "todo" | "blocked";
+
+export interface ChecklistStep {
+  key: "seed" | "dfsrHealthy" | "namespaceOnNewTarget" | "oldTargetRemoved";
+  label: string;
+  state: StepState;
+  /** Manual steps show a tick box ("manual check" until the slice that automates them). */
+  manual: boolean;
+  detail?: string;
+}
+
+export function checklist(m: Migration, job: Job | null | undefined, running = false): { steps: ChecklistStep[]; safeToRemoveOld: boolean; seed: SeedState } {
+  const seed = seedState(m, job, running);
+  const seedDone = seed.kind === "complete";
+  const seedDetail: Record<SeedState["kind"], string> = {
+    noJob: "Create the seed job first",
+    jobMissing: "The linked seed job was deleted",
+    neverRun: "Seed job has not run yet (previews do not count)",
+    running: "Seed job is running",
+    incomplete: seed.kind === "incomplete" ? seed.reason : "",
+    complete: "Last run copied everything",
+  };
+  const c = m.checklist;
+  const steps: ChecklistStep[] = [
+    { key: "seed", label: "Seed complete", state: seedDone ? "done" : "todo", manual: false, detail: seedDetail[seed.kind] },
+    { key: "dfsrHealthy", label: "DFSR healthy", state: c.dfsrHealthy ? "done" : "todo", manual: true, detail: "Manual check: backlog near zero, initial sync finished (Get-DfsrBacklog / DFS Management)" },
+    { key: "namespaceOnNewTarget", label: "Namespace on new target", state: c.namespaceOnNewTarget ? "done" : "todo", manual: true, detail: "Manual check: the namespace folder has an enabled target on this server" },
+    { key: "oldTargetRemoved", label: "Old target removed", state: c.oldTargetRemoved ? "done" : "todo", manual: true, detail: "Manual check: the old server's target is disabled or removed from the namespace" },
+  ];
+  return { steps, safeToRemoveOld: steps.every((s) => s.state === "done"), seed };
+}

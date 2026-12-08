@@ -7,10 +7,14 @@
 //!   store     SQLite (jobs, runs, failed/extra items)
 //!   scheduler interval/daily scheduling
 //!   tray      tray icon, background mode, exit
+//!   migration DFS file server migrations (records, seed job preset, prerequisites)
+//!   powershell local runner for fixed built-in scripts (JSON in/out)
 
 pub mod engine;
 pub mod items;
+pub mod migration;
 pub mod model;
+pub mod powershell;
 pub mod runs;
 pub mod scheduler;
 pub mod smb;
@@ -87,17 +91,22 @@ fn validate(d: &JobDraft) -> R<()> {
 
 #[tauri::command]
 fn save_job(s: State<AppState>, job: JobDraft) -> R<Job> {
+    persist_job(&s.store, job)
+}
+
+/// Validates and saves a job draft (new or existing); used by `save_job` and the migration seed job.
+pub(crate) fn persist_job(store: &Arc<Store>, job: JobDraft) -> R<Job> {
     validate(&job)?;
     let now = now_iso();
-    let saved = match job.id.clone().and_then(|id| s.store.job(&id).ok().flatten()) {
+    let saved = match job.id.clone().and_then(|id| store.job(&id).ok().flatten()) {
         Some(existing) => Job { draft: JobDraft { id: Some(existing.id.clone()), ..job }, updated_at: now, ..existing },
         None => {
             let id = format!("job_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
             Job { draft: JobDraft { id: Some(id.clone()), ..job }, id, created_at: now.clone(), updated_at: now, last_run: None, last_preview: None, next_run_at: None }
         }
     };
-    s.store.save_job(&saved)?;
-    Ok(scheduler::decorate(&s.store, saved))
+    store.save_job(&saved)?;
+    Ok(scheduler::decorate(store, saved))
 }
 
 #[tauri::command]
@@ -293,6 +302,12 @@ pub fn run() {
             save_settings,
             get_schedules_paused,
             set_schedules_paused,
+            migration::list_migrations,
+            migration::get_migration,
+            migration::save_migration,
+            migration::delete_migration,
+            migration::create_seed_job,
+            migration::migration_prereqs,
             smb_commands::smb_list,
             smb_commands::smb_save,
             smb_commands::smb_delete,

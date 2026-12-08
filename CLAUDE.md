@@ -9,6 +9,7 @@ Windows desktop sync console. Tauri 2 (Rust) + React/TypeScript (Vite, Tailwind 
 - `engine/verify.rs` post-copy verification (both engines call `verify::run`; events `VerifyStarted/VerifyProgress/Verified`, class `Mismatch`=9); `engine/sharepoint/quickxor.rs` QuickXorHash.
 - `src-tauri/src/smb.rs` saved SMB credentials: ref-counted WNet connections (no drive letter) acquired in `runs.rs::execute_phases` and `validate_path`; never closes a share that was already reachable. Commands in `smb_commands.rs`; list in settings key `smb`, passwords in credman `Syncdeck/SMB/<id>/password`.
 - `src-tauri/src/tray.rs` tray menu, close-to-tray (setting `runInBackground`), pause (in-memory `AppState.paused`, event `schedules-paused`), exit. Single-instance plugin is registered first.
+- `src-tauri/src/migration.rs` DFS migrations (table `migrations`, seed job preset `seed_job_draft` mirrored in `src/lib/migration.ts`, which also holds the checklist logic). `powershell.rs` runs only built-in `src-tauri/src/ps/*.ps1` scripts; values go in as JSON via env `SYNCDECK_PS_PARAMS`, never spliced into script text.
 - `docs/` user docs (SharePoint setup, auth, troubleshooting). `CHANGELOG.md` Keep a Changelog.
 
 ## Commands

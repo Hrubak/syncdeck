@@ -8,7 +8,7 @@ use std::path::Path;
 use parking_lot::Mutex;
 use rusqlite::{config::DbConfig, params, Connection, OptionalExtension};
 
-use crate::model::{ActionClass, ActionItem, AppSettings, Job, RunKind, RunSummary, SmbCredential};
+use crate::model::{ActionClass, ActionItem, AppSettings, Job, Migration, RunKind, RunSummary, SmbCredential};
 
 pub struct Store {
     conn: Mutex<Connection>,
@@ -102,6 +102,12 @@ impl Store {
              CREATE TABLE IF NOT EXISTS settings (
                 key TEXT PRIMARY KEY,
                 json TEXT NOT NULL
+             );
+             CREATE TABLE IF NOT EXISTS migrations (
+                id TEXT PRIMARY KEY,
+                json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
              );",
         )
         .map_err(e)?;
@@ -188,6 +194,45 @@ impl Store {
         tx.execute("DELETE FROM runs WHERE job_id=?1", [id]).map_err(e)?;
         tx.execute("DELETE FROM jobs WHERE id=?1", [id]).map_err(e)?;
         tx.commit().map_err(e)
+    }
+
+    pub fn save_migration(&self, m: &Migration) -> R<()> {
+        let json = serde_json::to_string(m).map_err(e)?;
+        self.conn
+            .lock()
+            .execute(
+                "INSERT INTO migrations(id,json,created_at,updated_at) VALUES(?1,?2,?3,?4)
+                 ON CONFLICT(id) DO UPDATE SET json=excluded.json, updated_at=excluded.updated_at",
+                params![m.id, json, m.created_at, m.updated_at],
+            )
+            .map_err(e)?;
+        Ok(())
+    }
+
+    pub fn migrations(&self) -> R<Vec<Migration>> {
+        let c = self.conn.lock();
+        let mut st = c.prepare("SELECT json FROM migrations ORDER BY created_at").map_err(e)?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0)).map_err(e)?;
+        let mut v = Vec::new();
+        for r in rows {
+            match serde_json::from_str::<Migration>(&r.map_err(e)?) {
+                Ok(m) => v.push(m),
+                Err(err) => log::warn!("skipping unreadable migration: {err}"),
+            }
+        }
+        Ok(v)
+    }
+
+    pub fn migration(&self, id: &str) -> R<Option<Migration>> {
+        let c = self.conn.lock();
+        let s: Option<String> = c.query_row("SELECT json FROM migrations WHERE id=?1", [id], |r| r.get(0)).optional().map_err(e)?;
+        s.map(|s| serde_json::from_str(&s).map_err(e)).transpose()
+    }
+
+    /// Removes the migration record only; its seed job stays.
+    pub fn delete_migration(&self, id: &str) -> R<()> {
+        self.conn.lock().execute("DELETE FROM migrations WHERE id=?1", [id]).map_err(e)?;
+        Ok(())
     }
 
     pub fn save_run(&self, run: &RunSummary) -> R<()> {
@@ -285,6 +330,29 @@ mod tests {
     fn job(id: &str) -> Job {
         let draft = crate::engine::robocopy::args::tests::job();
         Job { draft, id: id.into(), created_at: "a".into(), updated_at: "a".into(), last_run: None, last_preview: None, next_run_at: None }
+    }
+
+    #[test]
+    fn migrations_roundtrip() {
+        use crate::model::{MigrationChecklist, MigrationDraft};
+        let s = Store::open_in_memory().unwrap();
+        let draft = MigrationDraft {
+            id: None,
+            name: "Projects".into(),
+            source_share: r"\\oldfs\Projects".into(),
+            target_path: r"D:\Shares\Projects".into(),
+            namespace_path: None,
+            seed_job_id: Some("job_1".into()),
+            checklist: MigrationChecklist { dfsr_healthy: true, ..Default::default() },
+        };
+        let m = Migration { draft, id: "mig_1".into(), created_at: "a".into(), updated_at: "a".into() };
+        s.save_migration(&m).unwrap();
+        let back = s.migration("mig_1").unwrap().unwrap();
+        assert_eq!(back.draft.seed_job_id.as_deref(), Some("job_1"));
+        assert!(back.draft.checklist.dfsr_healthy);
+        assert_eq!(s.migrations().unwrap().len(), 1);
+        s.delete_migration("mig_1").unwrap();
+        assert!(s.migration("mig_1").unwrap().is_none());
     }
 
     #[test]

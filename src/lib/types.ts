@@ -326,3 +326,48 @@ export interface AppSettings {
   /** Closing the window hides it to the tray; schedules keep running. */
   runInBackground: boolean;
 }
+
+// ---- DFS file server migrations. Mirrors the migration types in model.rs. ----
+
+/** Manual ticks. "Seed complete" is derived from the seed job's last run (lib/migration.ts). */
+export interface MigrationChecklist {
+  /** Manual until the DFSR health check (slice 3). */
+  dfsrHealthy: boolean;
+  /** Manual until the namespace target view (slice 4). */
+  namespaceOnNewTarget: boolean;
+  oldTargetRemoved: boolean;
+}
+
+export interface MigrationDraft {
+  id?: string;
+  name: string;
+  /** Old file server share, UNC (\oldfs\Projects). */
+  sourceShare: string;
+  /** Folder on this (new) server that becomes the replicated folder. */
+  targetPath: string;
+  /** DFS namespace folder (\corp.local\files\Projects). Used by later slices. */
+  namespacePath?: string | null;
+  /** Ordinary job that pre-seeds the target. */
+  seedJobId?: string | null;
+  checklist: MigrationChecklist;
+}
+
+export interface Migration extends MigrationDraft {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PrereqModule {
+  name: string;
+  installed: boolean;
+  version?: string | null;
+}
+
+export interface PrereqReport {
+  isServer: boolean;
+  osCaption?: string | null;
+  modules: PrereqModule[];
+  /** Line to run (elevated) for the missing modules; null when all are installed. */
+  installCommand?: string | null;
+}

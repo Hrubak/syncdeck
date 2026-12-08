@@ -13,8 +13,8 @@ All notable changes to Syncdeck are recorded here. The format follows
   - **Create seed job** makes an ordinary robocopy job set up for DFSR pre-seeding
     (`/E /COPY:DATSO /DCOPY:DAT /ZB /MT:64 /R:6 /W:5 /XD DfsrPrivate`), linked to the migration.
   - **Cutover checklist**: Seed complete (from the seed job's last real run) → DFSR healthy →
-    Namespace on new target → Old target removed → No drive maps to old server → **Safe to remove
-    old server**. Every step
+    Namespace on new target → Old target removed → No drive maps to old server → No
+    redirects/shortcuts to old server → **Safe to remove old server**. Every step
     after the seed follows its check, with **Force done / Force not done** to override it.
   - Warns when the seed job is switched to Mirror or stops copying security, and that auditing
     entries (SACLs) are not copied.
@@ -57,6 +57,16 @@ All notable changes to Syncdeck are recorded here. The format follows
   - New fifth checklist step **No drive maps to old server**, from the last GPO drive map check,
     with Force done / Force not done. **Safe to remove old server** now needs all five steps;
     existing migrations show the new step as not done until the check runs.
+  - The GPO card is now **GPO Paths** and also reads **GPP shortcuts** (user and computer) and
+    **folder redirection** (`fdeploy1.ini`, else `fdeploy.ini`) in the same pass. Shortcuts count
+    only for file system targets (URL and shell shortcuts are ignored); redirections to the local
+    profile, the home directory or a parent folder are ignored. Same rules as drive maps: old
+    server blocks, namespace is fine, a `%VARIABLE%` path is a warning; local paths such as
+    `%ProgramFiles%\...` are ignored. Redirections show the folder and the security group.
+    A GPO with computer settings disabled does not block its computer shortcuts.
+  - New sixth checklist step **No redirects/shortcuts to old server**, with Force done / Force
+    not done. **Safe to remove old server** now needs all six steps; a GPO check made before this
+    version asks you to check again.
   - See [File server migrations](docs/migration.md).
 
 ## [0.5.0] - 2026-12-08

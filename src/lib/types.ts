@@ -338,6 +338,7 @@ export interface MigrationChecklist {
   namespaceOnNewTargetOverride?: boolean | null;
   oldTargetRemovedOverride?: boolean | null;
   noOldDriveMapsOverride?: boolean | null;
+  noOldGpoPathsOverride?: boolean | null;
 }
 
 export interface MigrationDraft {
@@ -362,11 +363,11 @@ export interface Migration extends MigrationDraft {
   dfsrHealth?: DfsrReport | null;
   /** Last DFS namespace check; written only by the check itself, kept on save. */
   namespaceReport?: NamespaceReport | null;
-  /** Last GPO drive map check; written only by the check itself, kept on save. */
+  /** Last GPO check (drive maps, shortcuts, folder redirection); written only by the check itself, kept on save. */
   gpoDriveReport?: GpoDriveReport | null;
 }
 
-// ---- GPO drive maps (migration slice 5). Mirrors model.rs. ----
+// ---- GPO drive maps (slice 5), shortcuts and folder redirection (slice 6). Mirrors model.rs. ----
 
 export type GpoErrorCode = "moduleMissing" | "sysvolUnreachable" | "queryFailed" | "scriptFailed";
 /** oldServer blocks unless disabled; namespace is fine; unresolved (%VAR%) is a warning. */
@@ -396,6 +397,38 @@ export interface GpoDriveMap {
   blocks: boolean;
 }
 
+/** A GPP shortcut (user or computer side). Only FILESYSTEM targets are classified. */
+export interface GpoShortcut {
+  uid: string;
+  name: string;
+  side: "user" | "machine";
+  action: string;
+  /** FILESYSTEM, URL or SHELL. */
+  targetType: string;
+  targetPath: string;
+  shortcutPath: string;
+  disabled: boolean;
+  itemLevelTargeting: boolean;
+  host: string;
+  class: GpoMapClass;
+  blocks: boolean;
+}
+
+/** A folder redirection to a path, per folder and security group. */
+export interface GpoRedirect {
+  /** Documents, Desktop, AppData\Roaming... */
+  folder: string;
+  folderId: string;
+  sid: string;
+  /** DOMAIN\group, when resolved. */
+  group?: string | null;
+  path: string;
+  flags: number;
+  host: string;
+  class: GpoMapClass;
+  blocks: boolean;
+}
+
 export interface GpoDrives {
   name: string;
   id: string;
@@ -403,10 +436,19 @@ export interface GpoDrives {
   status: string;
   links: GpoLink[];
   linksError?: string | null;
+  /** Drives.xml could not be read. */
   readError?: string | null;
+  /** Shortcuts.xml or the folder redirection file could not be read. Missing on slice 5 reports. */
+  pathErrors?: string[];
   maps: GpoDriveMap[];
-  /** User settings disabled: its maps never apply. */
+  shortcuts?: GpoShortcut[];
+  /** fdeploy1.ini or fdeploy.ini. */
+  redirectFile?: string | null;
+  redirects?: GpoRedirect[];
+  /** User settings disabled: its maps, user shortcuts and redirections never apply. */
   userDisabled: boolean;
+  /** Computer settings disabled: its computer shortcuts never apply. */
+  machineDisabled?: boolean;
 }
 
 export interface GpoDriveReport {
@@ -417,10 +459,17 @@ export interface GpoDriveReport {
   error?: { code: GpoErrorCode; message: string } | null;
   gpoCount: number;
   driveGpoCount: number;
+  shortcutGpoCount?: number;
+  redirectGpoCount?: number;
   gpos: GpoDrives[];
   noOldDriveMaps: boolean;
   reasons: string[];
   warnings: string[];
+  /** The report covers shortcuts and folder redirection (false/missing on slice 5 reports). */
+  pathsChecked?: boolean;
+  noOldGpoPaths?: boolean;
+  pathReasons?: string[];
+  pathWarnings?: string[];
   checkedAt: string;
 }
 

@@ -1,5 +1,5 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, GpoDriveMap, GpoDriveReport, GpoDrives, Migration, NamespaceReport, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, GpoDriveMap, GpoDriveReport, GpoDrives, GpoMapClass, GpoRedirect, GpoShortcut, Migration, NamespaceReport, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import { seedJobDraft } from "../lib/migration";
 import { shareRoot } from "../lib/smb";
 import {
@@ -990,38 +990,55 @@ function mockNamespace(sourceShare: string, targetPath: string, namespacePath: s
 }
 
 /**
- * Demo GPO drive map report (verdicts written out; the real app computes them in gpo.rs), keyed
- * on the old server (source share host):
- * - "nomodule…": GroupPolicy module missing;
- * - "fs01…": maps through the namespace only, plus a disabled item and a GPO with user settings
- *   disabled that still point at the old server (shown, not blocking), and a variable path
- *   (warning);
- * - "fs03…": enabled maps on the old server (blocks), one with item-level targeting;
- * - anything else: clean, no relevant maps.
+ * Demo GPO report (verdicts written out; the real app computes them in gpo.rs), keyed on the old
+ * server (source share host):
+ * - "nomodule…": GroupPolicy module missing (both steps fail);
+ * - "fs01…": maps, a shortcut and a redirection through the namespace only, plus items that
+ *   still point at the old server but are disabled (item disabled, GPO user or computer settings
+ *   disabled: shown, not blocking), and variable paths (warnings);
+ * - "fs03…": enabled maps, a shortcut and a redirection on the old server (block), with
+ *   item-level targeting, a links error and an unreadable Shortcuts.xml;
+ * - anything else: clean, nothing relevant.
+ * `legacyGpoReport` strips it to what slice 5 stored (no shortcuts or redirections).
  */
 function mockGpoDrives(sourceShare: string, namespacePath: string | null | undefined): GpoDriveReport {
   const host = sourceShare.trim().replace(/^\\+/, "").split("\\")[0] || "fs01";
   const ns = (namespacePath ?? "").trim();
   const nsBase = ns.replace(/\\+$/, "") || "\\\\corp.local\\files\\Projects";
   const base: GpoDriveReport = {
-    computer: "FS02", domain: "corp.local", oldServer: host, namespacePath: ns, gpoCount: 38, driveGpoCount: 4, gpos: [],
-    noOldDriveMaps: true, reasons: [], warnings: [], checkedAt: new Date().toISOString(),
+    computer: "FS02", domain: "corp.local", oldServer: host, namespacePath: ns, gpoCount: 38, driveGpoCount: 4, shortcutGpoCount: 6, redirectGpoCount: 2, gpos: [],
+    noOldDriveMaps: true, reasons: [], warnings: [], pathsChecked: true, noOldGpoPaths: true, pathReasons: [], pathWarnings: [], checkedAt: new Date().toISOString(),
   };
+  const hostOf = (path: string) => (path.startsWith("\\\\") ? path.replace(/^\\+/, "").split("\\")[0] : "");
   const map = (letter: string, path: string, cls: GpoDriveMap["class"], extra: Partial<GpoDriveMap> = {}): GpoDriveMap => ({
     uid: `{${letter}-${path}}`, letter, action: "U", path, label: "", disabled: false, itemLevelTargeting: false,
-    host: path.replace(/^\\+/, "").split("\\")[0], class: cls, blocks: false, ...extra,
+    host: hostOf(path), class: cls, blocks: false, ...extra,
   });
+  const sc = (name: string, side: GpoShortcut["side"], targetPath: string, cls: GpoMapClass, extra: Partial<GpoShortcut> = {}): GpoShortcut => ({
+    uid: `{sc-${name}}`, name, side, action: "U", targetType: "FILESYSTEM", targetPath, shortcutPath: `%DesktopDir%\\${name}`,
+    disabled: false, itemLevelTargeting: false, host: hostOf(targetPath), class: cls, blocks: false, ...extra,
+  });
+  const rd = (folder: string, folderId: string, path: string, cls: GpoMapClass, extra: Partial<GpoRedirect> = {}): GpoRedirect => ({
+    folder, folderId, sid: "S-1-1-0", group: "Everyone", path, flags: 0x1211, host: hostOf(path), class: cls, blocks: false, ...extra,
+  });
+  const DOCS = "{FDD39AD0-238F-46AF-ADB4-6C85480369C7}";
+  const DESK = "{B4BFCC3A-DB2C-424C-B029-7FE99A87C641}";
   const gpo = (name: string, maps: GpoDriveMap[], extra: Partial<GpoDrives> = {}): GpoDrives => ({
     name, id: `${name.length}a1b2c3-0000-4000-8000-${name.length.toString().padStart(12, "0")}`, status: "AllSettingsEnabled",
-    links: [{ somPath: "corp.local/Staff", somName: "Staff", enabled: true, enforced: false }], maps, userDisabled: false, ...extra,
+    links: [{ somPath: "corp.local/Staff", somName: "Staff", enabled: true, enforced: false }], pathErrors: [], maps, shortcuts: [], redirects: [],
+    redirectFile: null, userDisabled: false, machineDisabled: false, ...extra,
   });
   const h = host.toLowerCase();
   if (h.startsWith("nomodule")) {
     const message = "The GroupPolicy PowerShell module is not installed on this server. Install GPMC (see the Prerequisites card).";
-    return { ...base, domain: null, gpoCount: 0, driveGpoCount: 0, error: { code: "moduleMissing", message }, noOldDriveMaps: false, reasons: [message] };
+    return {
+      ...base, domain: null, gpoCount: 0, driveGpoCount: 0, shortcutGpoCount: 0, redirectGpoCount: 0, error: { code: "moduleMissing", message },
+      noOldDriveMaps: false, reasons: [message], noOldGpoPaths: false, pathReasons: [message],
+    };
   }
   if (h.startsWith("fs01")) {
     const variable = "\\\\%HOMESERVER%\\Home$\\%USERNAME%";
+    const deskVar = "\\\\%HOMESERVER%\\Redirect\\%USERNAME%\\Desktop";
     return {
       ...base,
       gpos: [
@@ -1029,30 +1046,66 @@ function mockGpoDrives(sourceShare: string, namespacePath: string | null | undef
           map("P", nsBase, "namespace", { label: "Projects" }),
           map("H", `\\\\${host}\\Home$\\%USERNAME%`, "oldServer", { disabled: true, action: "R" }),
           map("U", variable, "unresolved"),
-        ]),
+        ], {
+          shortcuts: [
+            sc("Projects", "user", nsBase, "namespace"),
+            sc("Old projects", "user", `\\\\${host}\\Projects`, "oldServer", { disabled: true }),
+          ],
+        }),
         gpo("Legacy maps (retired)", [map("S", `\\\\${host}\\Shared`, "oldServer", { action: "C" })], { status: "UserSettingsDisabled", userDisabled: true, links: [] }),
+        gpo("Kiosk tools", [], { status: "ComputerSettingsDisabled", machineDisabled: true, shortcuts: [sc("Tools", "machine", `\\\\${host}\\Tools\\menu.exe`, "oldServer")] }),
+        gpo("Folder redirection - Staff", [], {
+          redirectFile: "fdeploy1.ini",
+          redirects: [
+            rd("Documents", DOCS, `${nsBase}\\Users\\%USERNAME%\\Documents`, "namespace"),
+            rd("Desktop", DESK, deskVar, "unresolved", { sid: "S-1-5-21-1004336348-1177238915-682003330-1105", group: "CORP\\Sales" }),
+          ],
+        }),
       ],
       warnings: [`GPO "Drive maps - Staff" maps U: to ${variable}: the variable is not resolved, check it by hand.`],
+      pathWarnings: [`GPO "Folder redirection - Staff" redirects Desktop for CORP\\Sales to ${deskVar}: the variable is not resolved, check it by hand.`],
     };
   }
   if (h.startsWith("fs03")) {
     const folder = sourceShare.trim().replace(/^\\+/, "").split("\\")[1] || "Finance";
     const m1 = map("F", `\\\\${host}\\${folder}`, "oldServer", { blocks: true, label: folder });
     const m2 = map("R", `\\\\${host}.corp.local\\Reports`, "oldServer", { blocks: true, itemLevelTargeting: true, action: "R" });
+    const s1 = sc(`${folder} app`, "user", `\\\\${host}\\Apps\\${folder}.exe`, "oldServer", { blocks: true, itemLevelTargeting: true });
+    const r1 = rd("Documents", DOCS, `\\\\${host}\\Users$\\%USERNAME%\\Documents`, "oldServer", { blocks: true });
+    const readErr = "Could not read the computer shortcuts of Kiosk - Finance: Access to the path is denied.";
     return {
       ...base,
       gpos: [
-        gpo(`Drive maps - ${folder}`, [m1], { links: [{ somPath: `corp.local/${folder}`, somName: folder, enabled: true, enforced: true }] }),
+        gpo(`Drive maps - ${folder}`, [m1], { links: [{ somPath: `corp.local/${folder}`, somName: folder, enabled: true, enforced: true }], shortcuts: [s1] }),
         gpo("Drive maps - Managers", [m2], { linksError: "Could not read the links of Drive maps - Managers: The RPC server is unavailable.", links: [] }),
+        gpo("Folder redirection - All users", [], { redirectFile: "fdeploy1.ini", redirects: [r1] }),
+        gpo("Kiosk - Finance", [], { pathErrors: [readErr] }),
       ],
       noOldDriveMaps: false,
       reasons: [`GPO "Drive maps - ${folder}" maps F: to ${m1.path}.`, `GPO "Drive maps - Managers" maps R: to ${m2.path}.`],
+      noOldGpoPaths: false,
+      pathReasons: [
+        `GPO "Drive maps - ${folder}" has a user shortcut "${s1.name}" to ${s1.targetPath}.`,
+        `GPO "Folder redirection - All users" redirects Documents to ${r1.path}.`,
+        readErr,
+      ],
     };
   }
   return base;
 }
 
-const MIG_KEY = "syncdeck.mock.migrations.v4";
+/** A report as slice 5 stored it: drive maps only. */
+function legacyGpoReport(r: GpoDriveReport): GpoDriveReport {
+  const { shortcutGpoCount: _s, redirectGpoCount: _r, pathsChecked: _p, noOldGpoPaths: _n, pathReasons: _pr, pathWarnings: _pw, ...rest } = r;
+  return {
+    ...rest,
+    gpos: r.gpos
+      .filter((g) => g.maps.length > 0 || g.readError)
+      .map(({ pathErrors: _e, shortcuts: _sc, redirects: _rd, redirectFile: _f, machineDisabled: _m, ...g }) => g),
+  };
+}
+
+const MIG_KEY = "syncdeck.mock.migrations.v5";
 function migLoad(): Migration[] {
   try {
     const raw = localStorage.getItem(MIG_KEY);
@@ -1069,7 +1122,7 @@ function migLoad(): Migration[] {
       targetPath: "D:\\Shares\\Projects",
       namespacePath: "\\\\corp.local\\files\\Projects",
       seedJobId: null,
-      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null },
+      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null, noOldGpoPathsOverride: null },
       dfsrHealth: mockDfsr("\\\\fs01\\Projects", "D:\\Shares\\Projects"),
       namespaceReport: mockNamespace("\\\\fs01\\Projects", "D:\\Shares\\Projects", "\\\\corp.local\\files\\Projects"),
       gpoDriveReport: mockGpoDrives("\\\\fs01\\Projects", "\\\\corp.local\\files\\Projects"),
@@ -1083,8 +1136,10 @@ function migLoad(): Migration[] {
       targetPath: "D:\\Shares\\Finance",
       namespacePath: "\\\\corp.local\\files\\Finance",
       seedJobId: null,
-      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null },
+      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null, noOldGpoPathsOverride: null },
       dfsrHealth: mockDfsr("\\\\fs03\\Finance", "D:\\Shares\\Finance"),
+      // Checked before slice 6: drive maps only, so "No redirects/shortcuts" asks to check again.
+      gpoDriveReport: legacyGpoReport(mockGpoDrives("\\\\fs03\\Finance", "\\\\corp.local\\files\\Finance")),
       createdAt: now,
       updatedAt: now,
     },

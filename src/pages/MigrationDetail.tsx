@@ -21,6 +21,7 @@ const OVERRIDE_KEY: Partial<Record<ChecklistStep["key"], keyof MigrationChecklis
   namespaceOnNewTarget: "namespaceOnNewTargetOverride",
   oldTargetRemoved: "oldTargetRemovedOverride",
   noOldDriveMaps: "noOldDriveMapsOverride",
+  noOldGpoPaths: "noOldGpoPathsOverride",
 };
 
 export default function MigrationDetail() {

@@ -8,11 +8,13 @@
 //!   scheduler interval/daily scheduling
 //!   tray      tray icon, background mode, exit
 //!   migration DFS file server migrations (records, seed job preset, prerequisites)
+//!   permissions source share + NTFS permission report (read-only)
 //!   powershell local runner for fixed built-in scripts (JSON in/out)
 
 pub mod engine;
 pub mod items;
 pub mod migration;
+pub mod permissions;
 pub mod model;
 pub mod powershell;
 pub mod runs;
@@ -308,6 +310,7 @@ pub fn run() {
             migration::delete_migration,
             migration::create_seed_job,
             migration::migration_prereqs,
+            permissions::migration_permissions,
             smb_commands::smb_list,
             smb_commands::smb_save,
             smb_commands::smb_delete,

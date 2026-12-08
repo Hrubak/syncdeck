@@ -371,3 +371,68 @@ export interface PrereqReport {
   /** Line to run (elevated) for the missing modules; null when all are installed. */
   installCommand?: string | null;
 }
+
+// ---- Share + NTFS permission report (migration slice 2). Mirrors model.rs. ----
+
+export type PrincipalKind = "domainGroup" | "domainUser" | "computer" | "localGroup" | "localUser" | "builtin" | "wellKnown" | "orphaned" | "unknown";
+
+export interface Principal {
+  sid?: string | null;
+  name?: string | null;
+  kind: PrincipalKind;
+}
+
+export interface AclEntry {
+  principal: Principal;
+  allow: boolean;
+  /** FileSystemRights as a signed 32-bit value. */
+  mask: number;
+  inherited: boolean;
+  inheritanceFlags: number;
+  propagationFlags: number;
+  /** "Full Control", "Modify", "Read & Execute", ... */
+  rights: string;
+  /** "This folder, subfolders and files", ... */
+  appliesTo: string;
+}
+
+export interface FolderAcl {
+  path: string;
+  owner?: Principal | null;
+  /** Inheritance disabled on this folder. */
+  protected: boolean;
+  /** For subfolders: explicit (non-inherited) entries only. */
+  entries: AclEntry[];
+  error?: string | null;
+}
+
+export interface ShareInfo {
+  name: string;
+  /** Local path on the source server. */
+  path?: string | null;
+  description?: string | null;
+}
+
+export interface ShareAccessEntry {
+  principal: Principal;
+  allow: boolean;
+  /** "Full Control", "Change", "Read" or "Custom". */
+  right: string;
+}
+
+export interface PermissionReport {
+  server: string;
+  shareName: string;
+  share?: ShareInfo | null;
+  shareMethod?: string | null;
+  shareAccess: ShareAccessEntry[];
+  shareError?: string | null;
+  folder?: FolderAcl | null;
+  folderError?: string | null;
+  includeSubfolders: boolean;
+  /** First-level subfolders whose permissions differ from what they inherit. */
+  subfolders: FolderAcl[];
+  subfoldersScanned: number;
+  subfoldersTruncated: boolean;
+  scannedAt: string;
+}

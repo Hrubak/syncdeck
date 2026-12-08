@@ -32,6 +32,8 @@ if ($env:SYNCDECK_PS_PARAMS) { $SyncdeckParams = $env:SYNCDECK_PS_PARAMS | Conve
 pub enum Script {
     /// RSAT modules for DFSR, DFSN and GroupPolicy.
     Prereqs,
+    /// Share + NTFS permission report of a migration's source share (read-only).
+    Permissions,
     /// Test only: returns `$SyncdeckParams` unchanged.
     #[cfg(test)]
     Echo,
@@ -44,6 +46,7 @@ impl Script {
     pub fn name(self) -> &'static str {
         match self {
             Script::Prereqs => "prereqs",
+            Script::Permissions => "permissions",
             #[cfg(test)]
             Script::Echo => "echo",
             #[cfg(test)]
@@ -54,6 +57,7 @@ impl Script {
     fn body(self) -> &'static str {
         match self {
             Script::Prereqs => include_str!("ps/prereqs.ps1"),
+            Script::Permissions => include_str!("ps/permissions.ps1"),
             #[cfg(test)]
             Script::Echo => "$SyncdeckParams | ConvertTo-Json -Depth 5 -Compress",
             #[cfg(test)]
@@ -155,7 +159,9 @@ mod tests {
     #[test]
     fn scripts_fit_the_command_line() {
         // Windows command lines are limited to 32767 characters.
-        assert!(encode(&full_text(Script::Prereqs)).len() < 30_000);
+        for s in [Script::Prereqs, Script::Permissions] {
+            assert!(encode(&full_text(s)).len() < 30_000, "{} is too long", s.name());
+        }
     }
 
     #[test]

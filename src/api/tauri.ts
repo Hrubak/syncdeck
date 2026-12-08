@@ -59,6 +59,7 @@ export function createTauriBackend(): Backend {
     deleteMigration: (id) => invoke("delete_migration", { id }),
     createSeedJob: (migrationId) => invoke("create_seed_job", { migrationId }),
     migrationPrereqs: () => invoke("migration_prereqs"),
+    migrationPermissions: (migrationId, includeSubfolders) => invoke("migration_permissions", { migrationId, includeSubfolders }),
     getSettings: () => invoke("get_settings"),
     saveSettings: (settings) => invoke("save_settings", { settings }),
     getSchedulesPaused: () => invoke("get_schedules_paused"),

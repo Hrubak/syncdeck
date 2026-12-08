@@ -1,5 +1,5 @@
 import type { SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
-import type { Migration, MigrationDraft, PrereqReport } from "../lib/types";
+import type { Migration, MigrationDraft, PermissionReport, PrereqReport } from "../lib/types";
 import type { AppSettings, FolderStat, ItemPage, ItemQuery, Job, JobDraft, Progress, RunFinished, RunKind, RunSummary } from "../lib/types";
 
 export type Unsubscribe = () => void;
@@ -62,6 +62,8 @@ export interface Backend {
   createSeedJob(migrationId: string): Promise<Migration>;
   /** RSAT modules (DFSR, DFSN, GroupPolicy) on this machine; read-only. */
   migrationPrereqs(): Promise<PrereqReport>;
+  /** Read-only share + NTFS permission report of the migration's source share. */
+  migrationPermissions(migrationId: string, includeSubfolders: boolean): Promise<PermissionReport>;
 
   // App settings and schedule pause (pause is in memory only; resets on restart)
   getSettings(): Promise<AppSettings>;

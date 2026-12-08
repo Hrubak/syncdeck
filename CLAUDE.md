@@ -10,6 +10,7 @@ Windows desktop sync console. Tauri 2 (Rust) + React/TypeScript (Vite, Tailwind 
 - `src-tauri/src/smb.rs` saved SMB credentials: ref-counted WNet connections (no drive letter) acquired in `runs.rs::execute_phases` and `validate_path`; never closes a share that was already reachable. Commands in `smb_commands.rs`; list in settings key `smb`, passwords in credman `Syncdeck/SMB/<id>/password`.
 - `src-tauri/src/tray.rs` tray menu, close-to-tray (setting `runInBackground`), pause (in-memory `AppState.paused`, event `schedules-paused`), exit. Single-instance plugin is registered first.
 - `src-tauri/src/migration.rs` DFS migrations (table `migrations`, seed job preset `seed_job_draft` mirrored in `src/lib/migration.ts`, which also holds the checklist logic). `powershell.rs` runs only built-in `src-tauri/src/ps/*.ps1` scripts; values go in as JSON via env `SYNCDECK_PS_PARAMS`, never spliced into script text.
+- `src-tauri/src/permissions.rs` + `ps/permissions.ps1` read-only share/NTFS report for a migration's source share; the script returns raw facts (SIDs, AD/local class, masks), Rust classifies principals and labels rights (unit-tested). UI: `components/PermissionsCard.tsx`, rules in `src/lib/permissions.ts`.
 - `docs/` user docs (SharePoint setup, auth, troubleshooting). `CHANGELOG.md` Keep a Changelog.
 
 ## Commands

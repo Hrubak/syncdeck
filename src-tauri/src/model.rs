@@ -607,3 +607,132 @@ pub struct PrereqReport {
     #[serde(default)]
     pub install_command: Option<String>,
 }
+
+// ---- Share + NTFS permission report (migration slice 2). Mirrors types.ts. ----
+
+/// What a principal is. Set by `permissions::classify` from the script's raw facts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PrincipalKind {
+    /// DOMAIN\Group: what permissions should be granted to.
+    DomainGroup,
+    DomainUser,
+    /// Computer account in AD.
+    Computer,
+    /// Group local to the source server: its SID does not exist on the new server.
+    LocalGroup,
+    /// User local to the source server: its SID does not exist on the new server.
+    LocalUser,
+    /// BUILTIN\Administrators, BUILTIN\Users, ...: same SID on every machine.
+    Builtin,
+    /// SYSTEM, CREATOR OWNER, Everyone, Authenticated Users, NT SERVICE\..., ...
+    WellKnown,
+    /// SID that no longer resolves to an account (deleted user or group, old domain).
+    Orphaned,
+    /// Resolved to a name, but the account type could not be read (AD not reachable).
+    #[default]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Principal {
+    #[serde(default)]
+    pub sid: Option<String>,
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Raw from the script: AD objectClass (group, user, computer).
+    #[serde(default, skip_serializing)]
+    pub ad_class: Option<String>,
+    /// Raw from the script: local account class on the source server (group, user).
+    #[serde(default, skip_serializing)]
+    pub local_class: Option<String>,
+    #[serde(default)]
+    pub kind: PrincipalKind,
+}
+
+/// One NTFS access rule.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AclEntry {
+    pub principal: Principal,
+    pub allow: bool,
+    /// FileSystemRights as a signed 32-bit value (generic bits make it negative).
+    pub mask: i64,
+    pub inherited: bool,
+    pub inheritance_flags: u32,
+    pub propagation_flags: u32,
+    /// "Full Control", "Modify", "Read & Execute", ... (set in Rust).
+    #[serde(default)]
+    pub rights: String,
+    /// "This folder, subfolders and files", ... (set in Rust).
+    #[serde(default)]
+    pub applies_to: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FolderAcl {
+    pub path: String,
+    #[serde(default)]
+    pub owner: Option<Principal>,
+    /// Inheritance disabled on this folder.
+    pub protected: bool,
+    /// For subfolders: explicit (non-inherited) entries only.
+    #[serde(default)]
+    pub entries: Vec<AclEntry>,
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareInfo {
+    pub name: String,
+    /// Local path on the source server.
+    #[serde(default)]
+    pub path: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ShareAccessEntry {
+    pub principal: Principal,
+    pub allow: bool,
+    /// "Full Control", "Change", "Read" or "Custom".
+    pub right: String,
+}
+
+/// Result of ps/permissions.ps1 for a migration's source share. Read-only.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PermissionReport {
+    pub server: String,
+    pub share_name: String,
+    #[serde(default)]
+    pub share: Option<ShareInfo>,
+    /// "Get-SmbShare" or "Win32_Share" (older servers).
+    #[serde(default)]
+    pub share_method: Option<String>,
+    #[serde(default)]
+    pub share_access: Vec<ShareAccessEntry>,
+    #[serde(default)]
+    pub share_error: Option<String>,
+    #[serde(default)]
+    pub folder: Option<FolderAcl>,
+    #[serde(default)]
+    pub folder_error: Option<String>,
+    #[serde(default)]
+    pub include_subfolders: bool,
+    /// First-level subfolders whose permissions differ from what they inherit.
+    #[serde(default)]
+    pub subfolders: Vec<FolderAcl>,
+    #[serde(default)]
+    pub subfolders_scanned: u32,
+    #[serde(default)]
+    pub subfolders_truncated: bool,
+    #[serde(default)]
+    pub scanned_at: String,
+}

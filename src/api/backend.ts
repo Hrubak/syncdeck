@@ -1,5 +1,5 @@
 import type { SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
-import type { Migration, MigrationDraft, PermissionReport, PrereqReport } from "../lib/types";
+import type { Migration, MigrationDraft, PermissionReport, PrereqReport, SharePermissionMode } from "../lib/types";
 import type { AppSettings, FolderStat, ItemPage, ItemQuery, Job, JobDraft, Progress, RunFinished, RunKind, RunSummary } from "../lib/types";
 
 export type Unsubscribe = () => void;
@@ -70,6 +70,12 @@ export interface Backend {
   migrationNamespaceCheck(migrationId: string): Promise<Migration>;
   /** Read-only GPO drive map check (maps to the old server); stores the result on the migration and returns it. */
   migrationGpoDriveCheck(migrationId: string): Promise<Migration>;
+  /** Read-only preview of the share to create on this server; stores it on the migration. Name null = old share's name. */
+  migrationSharePlan(migrationId: string, shareName: string | null, permissionMode: SharePermissionMode): Promise<Migration>;
+  /** WRITES: creates the share from the confirmed preview (refused when the preview is stale). */
+  migrationShareCreate(migrationId: string, shareName: string, permissionMode: SharePermissionMode, fingerprint: string): Promise<Migration>;
+  /** WRITES: removes the share Syncdeck created for this migration (refused when changed or in use). */
+  migrationShareRemove(migrationId: string): Promise<Migration>;
 
   // App settings and schedule pause (pause is in memory only; resets on restart)
   getSettings(): Promise<AppSettings>;

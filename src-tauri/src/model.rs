@@ -543,7 +543,8 @@ impl Default for AppSettings {
 }
 
 /// Overrides of the cutover checklist. Every step is derived: "Seed complete" from the linked
-/// job's last run, "DFSR healthy" from the last DFSR check, "Namespace on new target" and "Old
+/// job's last run, "DFSR healthy" from the last DFSR check, "Share created on new server" from
+/// the last share preview, "Namespace on new target" and "Old
 /// target removed" from the last namespace check, "No drive maps to old server" and "No
 /// redirects/shortcuts to old server" from the last GPO check (see `checklist` in
 /// src/lib/migration.ts).
@@ -552,6 +553,7 @@ impl Default for AppSettings {
 #[serde(rename_all = "camelCase", from = "ChecklistStored")]
 pub struct MigrationChecklist {
     pub dfsr_healthy_override: Option<bool>,
+    pub share_created_override: Option<bool>,
     pub namespace_on_new_target_override: Option<bool>,
     pub old_target_removed_override: Option<bool>,
     pub no_old_drive_maps_override: Option<bool>,
@@ -565,6 +567,7 @@ pub struct MigrationChecklist {
 #[serde(rename_all = "camelCase", default)]
 struct ChecklistStored {
     dfsr_healthy_override: Option<bool>,
+    share_created_override: Option<bool>,
     namespace_on_new_target_override: Option<bool>,
     old_target_removed_override: Option<bool>,
     no_old_drive_maps_override: Option<bool>,
@@ -579,6 +582,7 @@ impl From<ChecklistStored> for MigrationChecklist {
         let tick = |v: bool| if v { Some(true) } else { None };
         MigrationChecklist {
             dfsr_healthy_override: s.dfsr_healthy_override.or(tick(s.dfsr_healthy)),
+            share_created_override: s.share_created_override,
             namespace_on_new_target_override: s.namespace_on_new_target_override.or(tick(s.namespace_on_new_target)),
             old_target_removed_override: s.old_target_removed_override.or(tick(s.old_target_removed)),
             no_old_drive_maps_override: s.no_old_drive_maps_override,
@@ -630,6 +634,169 @@ pub struct Migration {
     /// only by `gpo::migration_gpo_drive_check`; `save_migration` keeps it.
     #[serde(default)]
     pub gpo_drive_report: Option<GpoDriveReport>,
+    /// Last share preview (slice 7, read-only). Written only by `share.rs`; `save_migration` keeps it.
+    #[serde(default)]
+    pub share_plan: Option<SharePlan>,
+    /// The share Syncdeck created for this migration (slice 7). Rollback reads only this record.
+    /// Written only by `share.rs`; `save_migration` keeps it.
+    #[serde(default)]
+    pub share_action: Option<ShareAction>,
+}
+
+// ---- Share on the new server (migration slice 7). Mirrors types.ts. ----
+
+/// Where the new share's permissions come from.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SharePermissionMode {
+    /// The old share's allow entries that resolve on this server.
+    #[default]
+    Copy,
+    /// One entry: Authenticated Users, Full Control (NTFS does the rest).
+    AuthenticatedUsers,
+}
+
+/// A share permission level `New-SmbShare` can grant.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ShareRight {
+    #[default]
+    Read,
+    Change,
+    Full,
+}
+
+/// One share permission entry as read (old share, or an existing share on this server).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShareAccessRaw {
+    /// Name as the server lists it (CORP\Projects-RW, Everyone, OLDFS\Scanners).
+    pub account: String,
+    /// The account's SID as resolved on this server; None when it does not resolve here.
+    pub sid: Option<String>,
+    /// Full, Change, Read or Custom.
+    pub right: String,
+    pub allow: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShareGrant {
+    pub account: String,
+    /// Resolved again to a local name by the apply script (works on non-English Windows).
+    pub sid: Option<String>,
+    pub right: ShareRight,
+}
+
+/// An old share entry that is not copied, and why.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SkippedGrant {
+    pub account: String,
+    pub right: String,
+    pub reason: String,
+}
+
+/// Settings of a share (old share, or one on this server).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShareSettings {
+    pub name: String,
+    pub path: Option<String>,
+    pub description: Option<String>,
+    /// AccessBased or Unrestricted; None when not readable (Win32_Share on older servers).
+    pub folder_enumeration_mode: Option<String>,
+    /// Manual, Documents, Programs, None, BranchCache; None when not readable.
+    pub caching_mode: Option<String>,
+}
+
+/// A share on this server with the planned name or on the target folder.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ExistingShare {
+    #[serde(flatten)]
+    pub settings: ShareSettings,
+    pub access: Vec<ShareAccessRaw>,
+    /// Connected users (Get-SmbShare CurrentUsers); None when not readable.
+    pub current_users: Option<i64>,
+    /// Open files under the share's path (Get-SmbOpenFile); None when not readable.
+    pub open_files: Option<i64>,
+}
+
+/// Preview of the share to create on this server: result of ps/share_plan.ps1 (read-only) plus
+/// what `share::finish` works out. Stored on the migration; drives the "Share created" step.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SharePlan {
+    /// This server's computer name.
+    pub computer: String,
+    /// The migration's source share and target folder when the preview ran.
+    pub source_share: String,
+    pub target_path: String,
+    /// Requested name and permission mode.
+    pub share_name: String,
+    pub permission_mode: SharePermissionMode,
+    /// PowerShell itself failed or timed out: nothing below was read.
+    pub error: Option<String>,
+    // Raw from the script:
+    pub elevated: bool,
+    pub target_exists: bool,
+    pub source: Option<ShareSettings>,
+    /// "Get-SmbShare" or "Win32_Share".
+    pub source_method: Option<String>,
+    pub source_error: Option<String>,
+    pub source_access: Vec<ShareAccessRaw>,
+    pub existing: Vec<ExistingShare>,
+    pub existing_error: Option<String>,
+    // Set by `share::finish`:
+    pub description: Option<String>,
+    pub folder_enumeration_mode: String,
+    pub caching_mode: String,
+    pub grants: Vec<ShareGrant>,
+    pub skipped: Vec<SkippedGrant>,
+    /// Things worth knowing that do not block (defaults used, settings not copied).
+    pub notes: Vec<String>,
+    /// Why the share cannot be created now; empty = can create.
+    pub blockers: Vec<String>,
+    pub can_create: bool,
+    /// A share with this name already exists on this server at the target folder.
+    pub share_ready: bool,
+    pub ready_reasons: Vec<String>,
+    /// The PowerShell the apply script runs, for display (values go in as data, not as text).
+    pub command: String,
+    /// Changes when anything the create depends on changes; create refuses a stale preview.
+    pub fingerprint: String,
+    pub checked_at: String,
+}
+
+/// What Syncdeck created on this server for the migration. Rollback removes only this share.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct ShareAction {
+    pub computer: String,
+    pub share_name: String,
+    pub path: String,
+    pub description: Option<String>,
+    pub folder_enumeration_mode: String,
+    pub caching_mode: String,
+    pub permission_mode: SharePermissionMode,
+    pub grants: Vec<ShareGrant>,
+    /// The preview it applied.
+    pub fingerprint: String,
+    pub created_at: String,
+    /// Windows account that ran the create (DOMAIN\user).
+    pub created_by: String,
+    pub removed_at: Option<String>,
+    pub removed_by: Option<String>,
+    /// Set when the share was already gone at rollback.
+    pub remove_note: Option<String>,
+}
+
+impl ShareAction {
+    /// Created and not rolled back.
+    pub fn active(&self) -> bool {
+        self.removed_at.is_none()
+    }
 }
 
 // ---- DFSR health report (migration slice 3). Mirrors types.ts. ----

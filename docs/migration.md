@@ -36,6 +36,8 @@ locally on that server: there is no agent and no PowerShell remoting.
    the checklist.
 4. Set up or finish DFS Replication for the folder in DFS Management. Then work through the
    checklist.
+5. **Share on this server**: preview the share for the target folder, then create it (needs
+   Syncdeck running as administrator). See [Share on this server](#share-on-this-server).
 
 ## The seed job
 
@@ -196,6 +198,73 @@ count) has been checked against Microsoft's documentation but **not yet against 
 replication group**. The verbose count is read from English text; a server with another display
 language may show "at least 100" instead of the exact count.
 
+## Share on this server
+
+The **Share on this server** card creates the share for the migration's target folder on this
+(new) server. It is the first step that changes anything, so it works in three separate parts,
+and each write needs its own confirm.
+
+1. **Preview** (read-only). Reads the old share and this server's shares, then shows:
+   - the share to create: `\\<this server>\<name>` on the target folder;
+   - the old share's **description**, **access-based enumeration** and **caching mode** (offline
+     files), which are copied. Everything else stays at the Windows defaults: encryption off, no
+     concurrent user limit, no continuous availability;
+   - the **share permissions** to grant, and the old entries that are **not copied**, with why;
+   - any share on this server that already has the name or the target folder;
+   - the exact `New-SmbShare` command that runs on confirm.
+2. **Create share…** opens a confirm panel that repeats the name, folder, permissions and
+   settings. On **Create share** Syncdeck runs the preview again and refuses if anything changed
+   since the one you confirmed, then creates the share with one `New-SmbShare`. It records what it
+   created (name, folder, permissions, settings, when, by which Windows account).
+3. **Remove share…** (rollback) appears once Syncdeck has created a share. It removes **only that
+   share**, and only when it still points at the same folder, on the server that created it,
+   with nobody connected and no file open. The folder and its files stay.
+
+### Share name and permissions
+
+- **Share name**: defaults to the old share's name, so namespace targets keep the same share
+  name. Up to 80 characters, none of `\ / [ ] : | < > + = ; , ? * "`; a trailing `$` hides the
+  share. Changing the name or the permission choice needs a new preview before creating.
+- **Copy the old share's permissions** (default): every *allow* entry with Full, Change or Read
+  that resolves on this server. Not copied, and listed: *deny* entries, custom rights, accounts
+  local to the old server (`FS01\Scanners`), orphaned SIDs and accounts that don't resolve on
+  this server. An account listed twice gets its highest right. Built-in and well-known accounts
+  are granted by SID, so they work on any Windows language.
+- **Authenticated Users: Full Control**: one share entry; the NTFS permissions (copied by the
+  seed job with `/COPY:DATSO`) decide who can do what. Use it when the old share's permissions
+  can't be read or copied.
+
+NTFS permissions are never changed by this card.
+
+### When it refuses
+
+- A share with the same name already exists on this server (at any folder), or the target
+  folder is already shared under another name. To use an existing share on the target folder,
+  set the share name to that share's name and preview again: the checklist step then counts it
+  as done, with nothing to create.
+- The target folder does not exist (run the seed job first) or is not a local path.
+- The old share could not be read (with **Copy**), or none of its permissions can be copied.
+- Syncdeck is not running as administrator. Close it and start it with **Run as administrator**;
+  Syncdeck never elevates itself.
+- **Remove**: the share now points at another folder, someone is connected or has a file open,
+  the open files can't be read, or the share was created on another server. If the share is
+  already gone, the record is closed and nothing else happens.
+
+### How it reads and writes
+
+- Preview: `Get-SmbShare` and `Get-SmbShareAccess` on the old server over CIM (WinRM, else
+  DCOM), or `Win32_Share` on servers older than Windows Server 2012 (which don't report ABE or
+  caching: the defaults are used and the preview says so). On this server: `Get-SmbShare`,
+  `Get-SmbShareAccess`, `Get-SmbOpenFile`.
+- Create: `New-SmbShare` with `-FullAccess`, `-ChangeAccess` and `-ReadAccess`. Remove:
+  `Remove-SmbShare` for the recorded share only. Both scripts check again right before writing.
+  Values go to PowerShell as data, never as script text.
+
+### Not tested against a real server yet
+
+Create and remove have been tested only against the demo backend and with unit tests. **They
+have not run on a real server yet.** Try them on a lab server first.
+
 ## DFS Namespace check
 
 The **DFS Namespace** card reads the folder targets of the migration's **DFS namespace folder**.
@@ -343,16 +412,17 @@ that encoding is not in Microsoft's specification and has not been confirmed on 
 |---|---|
 | **Seed complete** | Automatic. The seed job's last real run (not a preview) finished with *Success* or *Warnings*, 0 failed files, and no fatal error (robocopy exit code bit 16). |
 | **DFSR healthy** | Automatic: done when the last **DFS Replication** check said **Healthy**. Run the check again after changes; the step follows the last result. The **From last check / Force done / Force not done** menu overrides it. A tick from an earlier version becomes **Force done**. |
+| **Share created on new server** | Automatic: done when the last share **preview** found a share with the planned name on this server pointing at the target folder (created by Syncdeck or already there). Same override menu. Existing migrations show it as not done until you preview the share. |
 | **Namespace on new target** | Automatic: done when the last **DFS Namespace** check found an online target on this server pointing at the target folder. Same override menu. A tick from an earlier version becomes **Force done**. |
 | **Old target removed** | Automatic: done when the last **DFS Namespace** check found no online target on the old server. Same override menu. A tick from an earlier version becomes **Force done**. |
 | **No drive maps to old server** | Automatic: done when the last **GPO Paths** check found no enabled drive map to the old server. Same override menu. Migrations made before this step show it as not done until you run the check. |
 | **No redirects/shortcuts to old server** | Automatic: done when the last **GPO Paths** check found no enabled folder redirection or shortcut to the old server. Same override menu. A GPO check made before this step shows it as not done until you check again. |
 
-When all six are done, the page shows **Safe to remove old server**.
+When all seven are done, the page shows **Safe to remove old server**.
 
 Deleting a migration only removes the migration record. The seed job and its history stay.
 
 ## Coming later
 
-Writes with preview and rollback: recreating the share, applying permissions and switching
-namespace targets.
+More writes with preview and rollback: switching namespace targets (add the new target, take
+the old one offline).

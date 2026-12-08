@@ -68,7 +68,7 @@ export function seedJobWarnings(job: Job | null | undefined): string[] {
 export type StepState = "done" | "todo" | "blocked";
 
 export interface ChecklistStep {
-  key: "seed" | "dfsrHealthy" | "namespaceOnNewTarget" | "oldTargetRemoved" | "noOldDriveMaps" | "noOldGpoPaths";
+  key: "seed" | "dfsrHealthy" | "shareCreated" | "namespaceOnNewTarget" | "oldTargetRemoved" | "noOldDriveMaps" | "noOldGpoPaths";
   label: string;
   state: StepState;
   /** Manual steps show a tick box ("manual check" until the slice that automates them). */
@@ -117,6 +117,28 @@ export function namespaceSteps(m: Pick<Migration, "namespaceReport" | "namespace
     step("namespaceOnNewTarget", "Namespace on new target", !!r?.onNewTarget, r?.newTargetReasons ?? [], "an online target on this server points at the target folder", m.checklist.namespaceOnNewTargetOverride ?? null),
     step("oldTargetRemoved", "Old target removed", !!r?.oldTargetRemoved, r?.oldTargetReasons ?? [], "the old server has no online target", m.checklist.oldTargetRemovedOverride ?? null),
   ];
+}
+
+/**
+ * "Share created on new server": the last share preview found a share with the planned name on
+ * this server at the target folder (created by Syncdeck or already there), unless the user forced
+ * it on or off. A preview made for another source share or target folder does not count.
+ */
+export function shareStep(m: Pick<Migration, "sharePlan" | "sourceShare" | "targetPath" | "checklist">): ChecklistStep {
+  const r = m.sharePlan;
+  const override = m.checklist.shareCreatedOverride ?? null;
+  const stale = !!r && (normPath(r.sourceShare) !== normPath(m.sourceShare) || normPath(r.targetPath) !== normPath(m.targetPath));
+  const when = r ? ` (checked ${new Date(r.checkedAt).toLocaleString()})` : "";
+  let detail = !r
+    ? "Not checked yet: preview the share on this server"
+    : stale
+      ? "The source share or target folder changed since the last preview: preview again"
+      : r.shareReady
+        ? `Last check: \\\\${r.computer}\\${r.shareName} points at the target folder${when}`
+        : `Last check: ${r.readyReasons[0] ?? "not done"}${when}`;
+  if (override !== null) detail = `Forced ${override ? "done" : "not done"} by you. ${detail}`;
+  const auto = !!r && !stale && r.shareReady;
+  return { key: "shareCreated", label: "Share created on new server", state: (override ?? auto) ? "done" : "todo", manual: false, override, detail };
 }
 
 /** Host of a UNC path (\\fs01\Projects -> "fs01"); "" when not UNC. */
@@ -198,6 +220,7 @@ export function checklist(m: Migration, job: Job | null | undefined, running = f
   const steps: ChecklistStep[] = [
     { key: "seed", label: "Seed complete", state: seedDone ? "done" : "todo", manual: false, detail: seedDetail[seed.kind] },
     dfsrStep(m),
+    shareStep(m),
     ...namespaceSteps(m),
     gpoDriveStep(m),
     gpoPathsStep(m),

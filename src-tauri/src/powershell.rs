@@ -40,6 +40,10 @@ pub enum Script {
     Dfsn,
     /// Group Policy Preferences drive maps that may point at the old server (read-only).
     Gpo,
+    /// Old share settings + shares on this server, for the share preview (read-only).
+    SharePlan,
+    /// Creates or removes one share on this server. Only after a confirm in the UI (share.rs).
+    ShareApply,
     /// Test only: returns `$SyncdeckParams` unchanged.
     #[cfg(test)]
     Echo,
@@ -56,6 +60,8 @@ impl Script {
             Script::Dfsr => "dfsr",
             Script::Dfsn => "dfsn",
             Script::Gpo => "gpo",
+            Script::SharePlan => "share_plan",
+            Script::ShareApply => "share_apply",
             #[cfg(test)]
             Script::Echo => "echo",
             #[cfg(test)]
@@ -70,6 +76,8 @@ impl Script {
             Script::Dfsr => include_str!("ps/dfsr.ps1"),
             Script::Dfsn => include_str!("ps/dfsn.ps1"),
             Script::Gpo => include_str!("ps/gpo.ps1"),
+            Script::SharePlan => include_str!("ps/share_plan.ps1"),
+            Script::ShareApply => include_str!("ps/share_apply.ps1"),
             #[cfg(test)]
             Script::Echo => "$SyncdeckParams | ConvertTo-Json -Depth 5 -Compress",
             #[cfg(test)]
@@ -171,7 +179,7 @@ mod tests {
     #[test]
     fn scripts_fit_the_command_line() {
         // Windows command lines are limited to 32767 characters.
-        for s in [Script::Prereqs, Script::Permissions, Script::Dfsr, Script::Dfsn, Script::Gpo] {
+        for s in [Script::Prereqs, Script::Permissions, Script::Dfsr, Script::Dfsn, Script::Gpo, Script::SharePlan, Script::ShareApply] {
             assert!(encode(&full_text(s)).len() < 30_000, "{} is too long", s.name());
         }
     }

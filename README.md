@@ -2,7 +2,7 @@
 
 [![Latest release](https://img.shields.io/github/v/release/Hrubak/syncdeck)](https://github.com/Hrubak/syncdeck/releases/latest)
 
-A Windows desktop console for large file migrations and recurring syncs: multi-terabyte shares, millions of files, local disks or UNC paths. Syncdeck runs **robocopy** underneath and adds what robocopy lacks: saved jobs, an exact dry-run preview with charts, live progress graphs, and a run history.
+A Windows desktop console for large file migrations and recurring syncs: multi-terabyte shares, millions of files, local disks, UNC paths, or SharePoint Online. Syncdeck runs **robocopy** underneath for local and UNC destinations and uploads to **SharePoint** through Microsoft Graph. On top it adds what neither has: saved jobs, an exact dry-run preview with charts, live progress graphs, and a run history.
 
 **create a job → set options and filters → preview the delta → execute with live graphs → review the history**
 
@@ -13,7 +13,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
 1. Download `Syncdeck_<version>_x64-setup.exe` from the [latest release](https://github.com/Hrubak/syncdeck/releases/latest). An `.msi` is there too, for managed deployment.
 2. Run it. No admin rights are needed for a per-user install.
 
-**Requirements:** Windows 10, Windows 11, or Windows Server 2019 or later, x64. The setup installs Microsoft Edge WebView2 if it is missing. Robocopy ships with Windows.
+**Requirements:** Windows 10, Windows 11, or Windows Server 2019 or later, x64. The setup installs Microsoft Edge WebView2 if it is missing. Robocopy ships with Windows. SharePoint destinations also need an Entra ID app registration in the tenant: see [SharePoint setup](docs/sharepoint-setup.md).
 
 **Updates.** Syncdeck checks this repository's releases shortly after it starts and every 6 hours. A new version shows **Update available** in the sidebar and installs with one click. Every update is signature-checked before it runs. Version 0.1.0 had no updater, so install 0.2.0 or later once by hand.
 
@@ -24,14 +24,19 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
   - **Filters:** include masks, excluded extensions such as `*.dwl2` or `~$*`, excluded folders, and hidden/system files.
   - **Copy options:** NTFS permissions, backup mode (`/ZB`), retries, and multi-threading (`/MT`).
   - **Schedule:** run every N minutes or daily at a set time.
-  - The job editor shows the exact robocopy command line as you edit.
+  - The job editor shows the exact command line as you edit (robocopy, or the SharePoint engine's equivalent).
 - **Exact dry runs.** The preview runs robocopy with `/L` and the job's own arguments, so it shows the delta the real run will copy:
   - every file classified as new, newer, changed, older, modified or extra
   - bytes per class, the largest folders by change, and a searchable list of every action (millions of rows)
   - folders and files checked, the check rate, and an estimate of the time left, based on the last scan of the same job
+  - for SharePoint destinations: the same classes, worked out from the library's Graph delta, plus every name or path SharePoint would reject
 - **Live runs.** Throughput and cumulative-bytes charts, the current file, files/bytes done, ETA, and live counters for copied, extra and failed files. Runs can be cancelled.
-- **History.** Every run keeps its totals, its speed curve, its decoded exit code and its full robocopy log. Failed and deleted items are always kept.
-- **SharePoint destinations.** Upload a local or UNC folder to a SharePoint Online document library folder, through Microsoft Graph, with the same preview, live graphs and history. See [SharePoint setup](docs/sharepoint-setup.md).
+- **History.** Every run keeps its totals, its speed curve, its decoded exit code and its full log. Failed and deleted items are always kept.
+- **SharePoint destinations.** Upload a local or UNC folder to a SharePoint Online document library folder, through Microsoft Graph, with the same preview, live graphs and history:
+  - sign in as a user (browser) or app-only (client secret); tokens and secrets stay in Windows Credential Manager
+  - up to 8 parallel uploads in resumable 10 MiB chunks, automatic waits when SharePoint throttles, modified and created dates preserved
+  - Office files that SharePoint rewrites after upload are not re-uploaded on every run
+  - see [SharePoint setup](docs/sharepoint-setup.md)
 - **Light and dark themes**, following the system setting by default.
 
 ## User guide
@@ -81,6 +86,10 @@ These were captured from the app running the real robocopy engine. The job copie
 - **Item lists for `/MT` runs are best-effort.** Robocopy interleaves its output lines, and Syncdeck repairs them heuristically. Occasionally a path gets the wrong size. Totals and failure counts come from robocopy's summary table and are exact.
 - **Excluded files in the destination are never deleted**, even by a mirror. Robocopy still counts them in its Extras column. Syncdeck lists only the extras that will be deleted and explains the difference.
 - **Localized robocopy:** the summary table is recognized in any language. Per-file labels (`New File`, `Newer`, …) are matched in English, and unrecognized labels are reported as a warning on the run.
+- **SharePoint is upload-only.** A SharePoint folder can be a destination, not a source: no download or two-way sync yet.
+- **Edits made in SharePoint are kept** while the local file is unchanged since Syncdeck uploaded it, so Office files rewritten by SharePoint aren't re-uploaded every run. Change the local file to push it again. See [Troubleshooting](docs/troubleshooting.md#office-files).
+- **The first SharePoint preview reads the whole library**, not only the target folder (Graph delta works on the library root). Later previews read only the changes.
+- **Junctions and symbolic links in a SharePoint job's source are not followed.**
 - **Schedules run only while the app is open.** Daily runs missed while the app was closed are not caught up. An overdue interval job runs shortly after the app starts.
 
 ---
@@ -91,10 +100,11 @@ Stack: a Rust engine in a Tauri 2 shell, a React + TypeScript UI, Recharts and S
 
 ```powershell
 npm install
-npm run tauri dev        # desktop app with the real robocopy engine
+npm run tauri dev        # desktop app with the real engines
 npm run dev              # UI only, in a browser, on simulated demo data
 npm run tauri build      # installer under src-tauri/target/release/bundle
-cd src-tauri; cargo test # args, parser (real fixtures), items, scheduler, end-to-end
+cd src-tauri; cargo test --lib  # unit tests (fast)
+cd src-tauri; cargo test        # also the robocopy end-to-end test (builds C:\SyncTest, slow)
 ```
 
 The UI picks its backend automatically. Inside Tauri it uses the Rust engine. In a plain browser it uses `src/api/mock.ts`, a deterministic simulation with jobs of up to 1.25M virtual files. To force demo data inside the app, set `localStorage.syncdeck.forceMock = "1"`.
@@ -127,12 +137,17 @@ src-tauri/src/
 
 ### How a run works
 
-- **Preview** runs robocopy with `/L` and exactly the job's arguments. Each listed action is classified as one of: new, newer, changed, older, modified (change time only), extra, new dir, extra dir.
+- **Preview** (robocopy jobs) runs robocopy with `/L` and exactly the job's arguments. Each listed action is classified as one of: new, newer, changed, older, modified (change time only), extra, new dir, extra dir.
   - Robocopy prints one header per source folder, with its file count. Syncdeck turns these into live scan progress.
   - When an earlier run used the same command line, its totals give an approximate percentage.
 - **Execute** needs a plan total for the percentage and the ETA.
   - It reuses a preview that is less than 30 minutes old and newer than the last edit to the job.
   - Otherwise it first runs a list-only scan (the "Building copy plan" phase), then copies.
+- **SharePoint jobs** use the same phases:
+  - **Library state:** a Graph delta of the library root, cached in `sharepoint.db`. Delta does not return parent paths on SharePoint, so paths are rebuilt from parent ids.
+  - **Classify:** the local scan applies the job's filters like robocopy. Each file is compared with the cache and with Syncdeck's upload records (item id plus the local size and date at upload), then checked against SharePoint's naming rules.
+  - **Execute:** new folders first, then files through upload sessions (10 MiB chunks, resumable across retries and runs), then the dates, then the upload record. A mirror deletes extras last, into the site recycle bin.
+  - The engine reports a robocopy-style exit code, so history and status work the same.
 - **Exit codes** are decoded bitwise: 1 copied, 2 extras, 4 mismatches, 8 failures, 16 fatal. Below 8 is success, 8–15 is success with warnings (some files failed), and 16 means the run failed.
 
 ### Why the output is read from `/UNILOG`
@@ -156,7 +171,7 @@ Full per-file action lists are **not** written to the database. Instead:
 2. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, then commit.
 3. Push a matching tag:
    ```powershell
-   git tag v0.3.0; git push origin v0.3.0
+   git tag v0.4.0; git push origin v0.4.0
    ```
 4. `.github/workflows/release.yml` then runs on `windows-latest`. It checks that the tag matches the version and runs the tests. Then it builds and signs the installers and publishes the release, including the `.sig` files and `latest.json`. Installed copies read that file to find updates.
 

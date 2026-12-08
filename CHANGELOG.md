@@ -6,6 +6,9 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- README: SharePoint is covered in the overview, features, known limitations and how a run works.
+
 ## [0.3.0] - 2026-12-07
 
 ### Added

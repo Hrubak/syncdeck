@@ -329,10 +329,13 @@ export interface AppSettings {
 
 // ---- DFS file server migrations. Mirrors the migration types in model.rs. ----
 
-/** Manual ticks. "Seed complete" is derived from the seed job's last run (lib/migration.ts). */
+/**
+ * Manual ticks and overrides. "Seed complete" is derived from the seed job's last run and
+ * "DFSR healthy" from the last DFSR check (lib/migration.ts).
+ */
 export interface MigrationChecklist {
-  /** Manual until the DFSR health check (slice 3). */
-  dfsrHealthy: boolean;
+  /** null: follow the last DFSR check; true/false: forced by the user. */
+  dfsrHealthyOverride?: boolean | null;
   /** Manual until the namespace target view (slice 4). */
   namespaceOnNewTarget: boolean;
   oldTargetRemoved: boolean;
@@ -356,6 +359,69 @@ export interface Migration extends MigrationDraft {
   id: string;
   createdAt: string;
   updatedAt: string;
+  /** Last DFSR health check; written only by the check itself, kept on save. */
+  dfsrHealth?: DfsrReport | null;
+}
+
+// ---- DFSR health report (migration slice 3). Mirrors model.rs. ----
+
+export type DfsrErrorCode = "moduleMissing" | "queryFailed" | "noReplicatedFolder" | "scriptFailed";
+export type DfsrState = "uninitialized" | "initialized" | "initialSync" | "autoRecovery" | "normal" | "inError" | "unknown";
+export type DfsrMemberRole = "this" | "old" | "other";
+
+export interface DfsrMember {
+  computer: string;
+  contentPath?: string | null;
+  enabled: boolean;
+  readOnly: boolean;
+  primaryMember: boolean;
+  role: DfsrMemberRole;
+}
+
+export interface DfsrConnection {
+  source: string;
+  destination: string;
+  found: boolean;
+  enabled?: boolean | null;
+  error?: string | null;
+}
+
+export interface DfsrBacklog {
+  source: string;
+  destination: string;
+  verboseCount?: number | null;
+  records: number;
+  /** Up to 10 backlogged paths. */
+  sample: string[];
+  error?: string | null;
+  /** null when the backlog could not be read. */
+  count?: number | null;
+  /** Count is a lower bound (Get-DfsrBacklog returns at most 100 records). */
+  countAtLeast: boolean;
+}
+
+export interface DfsrReport {
+  computer: string;
+  oldServer: string;
+  error?: { code: DfsrErrorCode; message: string } | null;
+  groupName?: string | null;
+  folderName?: string | null;
+  domain?: string | null;
+  localPaths: string[];
+  members: DfsrMember[];
+  oldMember?: string | null;
+  oldReachable?: boolean | null;
+  serviceStatus?: string | null;
+  stateCode?: number | null;
+  stateError?: string | null;
+  connections: DfsrConnection[];
+  backlog: DfsrBacklog[];
+  state: DfsrState;
+  initialSyncDone?: boolean | null;
+  threshold: number;
+  healthy: boolean;
+  reasons: string[];
+  checkedAt: string;
 }
 
 export interface PrereqModule {

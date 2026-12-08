@@ -1,5 +1,5 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { AclEntry, Migration, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, Migration, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import { seedJobDraft } from "../lib/migration";
 import { shareRoot } from "../lib/smb";
 import {
@@ -655,7 +655,9 @@ export function createMockBackend(): Backend {
       const now = new Date().toISOString();
       const namespacePath = d.namespacePath?.trim() || null;
       const existing = d.id ? list.find((x) => x.id === d.id) : undefined;
-      const m: Migration = existing ? { ...existing, ...d, namespacePath, id: existing.id, updatedAt: now } : { ...d, namespacePath, id: uid("mig"), createdAt: now, updatedAt: now };
+      const m: Migration = existing
+        ? { ...existing, ...d, namespacePath, id: existing.id, dfsrHealth: existing.dfsrHealth ?? null, updatedAt: now }
+        : { ...d, namespacePath, id: uid("mig"), dfsrHealth: null, createdAt: now, updatedAt: now };
       migSave(existing ? list.map((x) => (x.id === m.id ? m : x)) : [...list, m]);
       return m;
     },
@@ -680,6 +682,15 @@ export function createMockBackend(): Backend {
       if (!m) throw new Error("Migration not found");
       await new Promise((r) => setTimeout(r, 900));
       return mockPermissions(m.sourceShare, includeSubfolders);
+    },
+    async migrationDfsrHealth(migrationId) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      await new Promise((r) => setTimeout(r, 1200));
+      const next: Migration = { ...m, dfsrHealth: mockDfsr(m.sourceShare, m.targetPath), updatedAt: new Date().toISOString() };
+      migSave(list.map((x) => (x.id === m.id ? next : x)));
+      return next;
     },
     async migrationPrereqs(): Promise<PrereqReport> {
       await new Promise((r) => setTimeout(r, 600));
@@ -854,7 +865,65 @@ function mockPermissions(sourceShare: string, includeSubfolders: boolean): Permi
   };
 }
 
-const MIG_KEY = "syncdeck.mock.migrations.v1";
+/**
+ * Demo DFSR report for this server "FS02" (verdicts written out; the real app computes them in
+ * dfsr.rs). Source "fs01…" is healthy, "offline…" is unreachable, a target outside D:\Shares
+ * has no replicated folder, anything else shows an unhealthy folder still in initial sync.
+ */
+function mockDfsr(sourceShare: string, targetPath: string): DfsrReport {
+  const old = (sourceShare.replace(/^\\+/, "").split("\\")[0] || "fs01").toUpperCase();
+  const oldName = old.split(".")[0];
+  const folder = targetPath.replace(/\\+$/, "").split("\\").pop() || "Projects";
+  const me = "FS02";
+  const base: DfsrReport = {
+    computer: me, oldServer: old, localPaths: ["D:\\Shares\\Projects", "D:\\Shares\\Finance"], members: [], connections: [], backlog: [],
+    serviceStatus: "Running", state: "unknown", threshold: 50, healthy: false, reasons: [], checkedAt: new Date().toISOString(),
+  };
+  if (!/^D:\\Shares\\/i.test(targetPath)) {
+    const message = `No replicated folder on ${me} has the content path ${targetPath.replace(/\\+$/, "")}.`;
+    return { ...base, error: { code: "noReplicatedFolder", message }, reasons: [message] };
+  }
+  const mem = (computer: string, role: DfsrMember["role"], extra: Partial<DfsrMember> = {}): DfsrMember => ({
+    computer, role, contentPath: targetPath, enabled: true, readOnly: false, primaryMember: role === "old", ...extra,
+  });
+  const conn = (source: string, destination: string, enabled = true): DfsrConnection => ({ source, destination, found: true, enabled });
+  const bl = (source: string, destination: string, count: number | null, sample: string[] = [], error: string | null = null): DfsrBacklog => ({
+    source, destination, records: Math.min(count ?? 0, 100), verboseCount: count, sample, error, count, countAtLeast: false,
+  });
+  const topo = {
+    groupName: `${folder} RG`, folderName: folder, domain: "corp.local", oldMember: oldName,
+    members: [mem(oldName, "old"), mem(me, "this"), mem("BRANCH01", "other", { contentPath: `E:\\${folder}`, readOnly: true })],
+  };
+  if (old.toLowerCase().startsWith("offline")) {
+    const err = `${old} does not answer on RPC (TCP 135): name, DNS or firewall.`;
+    return {
+      ...base, ...topo, oldReachable: false, stateCode: 4, state: "normal", initialSyncDone: true,
+      connections: [conn(oldName, me), conn(me, oldName)], backlog: [bl(oldName, me, null, [], err), bl(me, oldName, null, [], err)],
+      reasons: [`The old server ${oldName} does not answer on RPC (TCP 135).`],
+    };
+  }
+  if (old.toLowerCase().startsWith("fs01")) {
+    return {
+      ...base, ...topo, oldReachable: true, stateCode: 4, state: "normal", initialSyncDone: true, healthy: true,
+      connections: [conn(oldName, me), conn(me, oldName)],
+      backlog: [bl(oldName, me, 7, [`\\Plans\\2027 budget.xlsx`, `\\Plans\\site-survey.pdf`]), bl(me, oldName, 0)],
+    };
+  }
+  const sample = Array.from({ length: 10 }, (_, i) => `\\Ledgers\\2026\\batch-${String(i + 1).padStart(3, "0")}.csv`);
+  return {
+    ...base, ...topo, oldReachable: true, stateCode: 2, state: "initialSync", initialSyncDone: false,
+    connections: [conn(oldName, me), conn(me, oldName, false)],
+    backlog: [bl(oldName, me, 12431, sample), bl(me, oldName, 3)],
+    reasons: [
+      "This server's replication state is Initial sync, not Normal.",
+      "Initial sync has not finished on this server.",
+      `Connection ${me} → ${oldName} is disabled.`,
+      `Backlog ${oldName} → ${me} is 12431 files (limit 50).`,
+    ],
+  };
+}
+
+const MIG_KEY = "syncdeck.mock.migrations.v2";
 function migLoad(): Migration[] {
   try {
     const raw = localStorage.getItem(MIG_KEY);
@@ -871,7 +940,20 @@ function migLoad(): Migration[] {
       targetPath: "D:\\Shares\\Projects",
       namespacePath: "\\\\corp.local\\files\\Projects",
       seedJobId: null,
-      checklist: { dfsrHealthy: false, namespaceOnNewTarget: false, oldTargetRemoved: false },
+      checklist: { dfsrHealthyOverride: null, namespaceOnNewTarget: false, oldTargetRemoved: false },
+      dfsrHealth: mockDfsr("\\\\fs01\\Projects", "D:\\Shares\\Projects"),
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      id: "mig_demo_finance",
+      name: "Finance (FS03 → FS02)",
+      sourceShare: "\\\\fs03\\Finance",
+      targetPath: "D:\\Shares\\Finance",
+      namespacePath: "\\\\corp.local\\files\\Finance",
+      seedJobId: null,
+      checklist: { dfsrHealthyOverride: null, namespaceOnNewTarget: false, oldTargetRemoved: false },
+      dfsrHealth: mockDfsr("\\\\fs03\\Finance", "D:\\Shares\\Finance"),
       createdAt: now,
       updatedAt: now,
     },

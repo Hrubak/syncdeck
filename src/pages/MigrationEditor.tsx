@@ -11,7 +11,7 @@ const empty = (): MigrationDraft => ({
   targetPath: "",
   namespacePath: "",
   seedJobId: null,
-  checklist: { dfsrHealthy: false, namespaceOnNewTarget: false, oldTargetRemoved: false },
+  checklist: { dfsrHealthyOverride: null, namespaceOnNewTarget: false, oldTargetRemoved: false },
 });
 
 export default function MigrationEditor() {

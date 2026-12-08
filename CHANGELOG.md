@@ -13,8 +13,8 @@ All notable changes to Syncdeck are recorded here. The format follows
   - **Create seed job** makes an ordinary robocopy job set up for DFSR pre-seeding
     (`/E /COPY:DATSO /DCOPY:DAT /ZB /MT:64 /R:6 /W:5 /XD DfsrPrivate`), linked to the migration.
   - **Cutover checklist**: Seed complete (from the seed job's last real run) → DFSR healthy →
-    Namespace on new target → Old target removed → **Safe to remove old server**. The last three
-    are manual ticks for now.
+    Namespace on new target → Old target removed → **Safe to remove old server**. DFSR healthy
+    follows the DFS Replication check; the last two are manual ticks for now.
   - Warns when the seed job is switched to Mirror or stops copying security, and that auditing
     entries (SACLs) are not copied.
   - **Prerequisites** check for the DFSR, DFSN and GroupPolicy PowerShell modules (RSAT). Shows
@@ -26,6 +26,17 @@ All notable changes to Syncdeck are recorded here. The format follows
     the old server and orphaned SIDs are called out. Shows each principal's rights (Full Control,
     Modify, Read & Execute, ...) and where they apply. An unreachable server or share shows a
     clear error instead of failing the page.
+  - **DFS Replication** check on a migration (read-only): finds the replicated folder whose path
+    on this server is the target folder and shows its replication group, members (this server,
+    the old server, others), this server's state (Normal, Initial sync, In error, ...), whether
+    initial sync has finished, both connections with the old server (enabled or disabled) and the
+    backlog in both directions as a file count with a few example files. Gives a **Healthy** /
+    **Not healthy** verdict with reasons (Healthy: state Normal, initial sync done, connections
+    enabled, backlog of 50 files or fewer each way). Clear errors when the DFSR module is
+    missing, no replicated folder matches, the old server is unreachable (TCP 135 check) or the
+    backlog can't be read. Never changes DFSR configuration.
+  - The **DFSR healthy** checklist step now follows the last DFS Replication check, with
+    **Force done / Force not done** to override it. An earlier manual tick becomes Force done.
   - See [File server migrations](docs/migration.md).
 
 ## [0.5.0] - 2026-12-08

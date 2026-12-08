@@ -124,12 +124,83 @@ Each part fails on its own with a message on the card; the rest still shows.
 - **Folder not reachable or access denied**: check the path and your rights, or add a network
   credential.
 
+## DFS Replication check
+
+The **DFS Replication** card checks whether the target folder is replicating cleanly with the
+old server. It is read-only: it never changes a replication group, folder, membership,
+connection or schedule, and it does not fix anything. Click **Check DFS Replication**. The
+result is saved on the migration and drives the **DFSR healthy** checklist step.
+
+It shows:
+
+- **Replicated folder**: the replication group and replicated folder whose content path on this
+  server is the migration's **Target folder** (compared case-insensitively, ignoring a trailing
+  `\`).
+- **Members** of that folder: this server, the old server (matched by the host name in the
+  **Source share**, first DNS label) and any other members, with content path and whether the
+  membership is enabled, read-only or primary.
+- **This server's state**: Uninitialized, Initialized, Initial sync, Auto recovery, Normal or In
+  error (`DfsrReplicatedFolderInfo.State`), whether initial sync has finished, and the DFSR
+  service status.
+- **Connections** old server → this server and back, enabled or disabled (or missing).
+- **Backlog** in both directions as a file count, with up to 10 example paths. A large backlog
+  is summarised ("… and 12,421 more"), never listed in full.
+
+### Verdict
+
+**Healthy** when all of these hold, otherwise **Not healthy** with every reason listed:
+
+- The DFSR service on this server is running and its membership is enabled.
+- State is **Normal**, so initial sync has finished.
+- The old server is a member of the folder and both connections exist and are enabled.
+- The backlog is **50 files or fewer** in each direction (a fixed limit).
+
+Initial sync counts as finished when the state is Normal, and as not finished in Uninitialized,
+Initialized and Initial sync. Auto recovery and In error don't say either way (and aren't
+Healthy).
+
+### How it reads the data
+
+- Memberships and connections come from AD with `Get-DfsrMembership` and `Get-DfsrConnection`,
+  so this server must be domain-joined.
+- The state comes from WMI on this server (`root\MicrosoftDFS`, `DfsrReplicatedFolderInfo`).
+- The backlog comes from `Get-DfsrBacklog`, which contacts both servers over RPC. The cmdlet
+  returns at most 100 files; the full count is only in its verbose output
+  (`… Count: 2400`), which Syncdeck reads. If that line is missing and 100 files came back,
+  the count is shown as "at least 100".
+- Before the backlog is read, Syncdeck checks that the old server answers on **TCP 135** (RPC
+  endpoint mapper), so an unreachable server fails in seconds.
+
+### When something can't be read
+
+- **DFSR module missing**: install `RSAT-DFS-Mgmt-Con` (see the **Prerequisites** card).
+- **No replicated folder matches the target path**: the card lists the replicated folders this
+  server is a member of. Check the target folder, or finish the replication setup in DFS
+  Management.
+- **Memberships can't be read**: this server is not domain-joined, no domain controller
+  answered, or the account has no rights.
+- **Old server unreachable** (TCP 135): name, DNS or firewall. Group, members, state and
+  connections still show; the backlog is not read.
+- **Backlog can't be read**: usually rights on the old server or its DFSR service is stopped.
+  The cmdlet's error is shown for that direction.
+
+If the source share uses a DNS alias rather than the old server's real name, the old server is
+not matched to a member and the check reports it as not a member.
+
+### Not tested against real DFSR yet
+
+The check has been run only on a machine without the DFSR module ("module missing"). Reading a
+real replication group (memberships, WMI state, connections, `Get-DfsrBacklog` and its verbose
+count) has been checked against Microsoft's documentation but **not yet against a live
+replication group**. The verbose count is read from English text; a server with another display
+language may show "at least 100" instead of the exact count.
+
 ## Cutover checklist
 
 | Step | How it is checked |
 |---|---|
 | **Seed complete** | Automatic. The seed job's last real run (not a preview) finished with *Success* or *Warnings*, 0 failed files, and no fatal error (robocopy exit code bit 16). |
-| **DFSR healthy** | Manual tick for now: backlog near zero and initial sync finished (`Get-DfsrBacklog`, DFS Management). |
+| **DFSR healthy** | Automatic: done when the last **DFS Replication** check said **Healthy**. Run the check again after changes; the step follows the last result. The **From last check / Force done / Force not done** menu overrides it. A tick from an earlier version becomes **Force done**. |
 | **Namespace on new target** | Manual tick for now: the namespace folder has an enabled target on this server. |
 | **Old target removed** | Manual tick: the old server's target is disabled or removed from the namespace. |
 
@@ -139,6 +210,6 @@ Deleting a migration only removes the migration record. The seed job and its his
 
 ## Coming later
 
-Read-only reports first, then writes with preview and rollback: DFSR health and backlog,
-namespace targets, GPO drive-map report, and finally recreating the share, applying permissions
-and switching namespace targets.
+Read-only reports first, then writes with preview and rollback: namespace targets, GPO
+drive-map report, and finally recreating the share, applying permissions and switching
+namespace targets.

@@ -540,16 +540,38 @@ impl Default for AppSettings {
     }
 }
 
-/// Manual ticks of the cutover checklist. "Seed complete" is derived from the linked job's
-/// last run (see `seedState` in src/lib/migration.ts), so it is not stored.
+/// Manual ticks and overrides of the cutover checklist. "Seed complete" is derived from the
+/// linked job's last run and "DFSR healthy" from the last DFSR check (see `checklist` in
+/// src/lib/migration.ts), so neither is stored.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase", from = "ChecklistStored")]
 pub struct MigrationChecklist {
-    /// Manual until the DFSR health check (slice 3).
-    pub dfsr_healthy: bool,
+    /// None: follow the last DFSR check. Some(v): forced on or off by the user.
+    pub dfsr_healthy_override: Option<bool>,
     /// Manual until the namespace target view (slice 4).
     pub namespace_on_new_target: bool,
     pub old_target_removed: bool,
+}
+
+/// Stored shape, including the slice 1 manual tick `dfsrHealthy`.
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase", default)]
+struct ChecklistStored {
+    dfsr_healthy_override: Option<bool>,
+    /// Slice 1-2 manual tick. A tick becomes a forced "on" so nothing un-ticks after an upgrade.
+    dfsr_healthy: bool,
+    namespace_on_new_target: bool,
+    old_target_removed: bool,
+}
+
+impl From<ChecklistStored> for MigrationChecklist {
+    fn from(s: ChecklistStored) -> Self {
+        MigrationChecklist {
+            dfsr_healthy_override: s.dfsr_healthy_override.or(if s.dfsr_healthy { Some(true) } else { None }),
+            namespace_on_new_target: s.namespace_on_new_target,
+            old_target_removed: s.old_target_removed,
+        }
+    }
 }
 
 /// What the UI edits. Mirrors `MigrationDraft` in types.ts.
@@ -583,6 +605,136 @@ pub struct Migration {
     pub id: String,
     pub created_at: String,
     pub updated_at: String,
+    /// Last DFSR health check (slice 3). Written only by `dfsr::migration_dfsr_health`;
+    /// `save_migration` keeps it.
+    #[serde(default)]
+    pub dfsr_health: Option<DfsrReport>,
+}
+
+// ---- DFSR health report (migration slice 3). Mirrors types.ts. ----
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DfsrErrorCode {
+    /// The DFSR PowerShell module (RSAT-DFS-Mgmt-Con) is not installed.
+    ModuleMissing,
+    /// Memberships could not be read (not domain-joined, no DC, rights).
+    QueryFailed,
+    /// No replicated folder on this server has the migration's target path.
+    NoReplicatedFolder,
+    /// PowerShell itself failed or timed out.
+    #[default]
+    ScriptFailed,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DfsrError {
+    pub code: DfsrErrorCode,
+    pub message: String,
+}
+
+/// `DfsrReplicatedFolderInfo.State` (root\MicrosoftDFS): 0..=5.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DfsrState {
+    Uninitialized,
+    Initialized,
+    InitialSync,
+    AutoRecovery,
+    Normal,
+    InError,
+    #[default]
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DfsrMemberRole {
+    /// This (new) server.
+    This,
+    /// The migration's old server.
+    Old,
+    #[default]
+    Other,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DfsrMember {
+    pub computer: String,
+    pub content_path: Option<String>,
+    pub enabled: bool,
+    pub read_only: bool,
+    pub primary_member: bool,
+    /// Set by `dfsr::finish`.
+    pub role: DfsrMemberRole,
+}
+
+/// A DFSR connection between the old server and this one (AD configuration).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DfsrConnection {
+    pub source: String,
+    pub destination: String,
+    pub found: bool,
+    pub enabled: Option<bool>,
+    pub error: Option<String>,
+}
+
+/// Backlog from `source` to `destination`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DfsrBacklog {
+    pub source: String,
+    pub destination: String,
+    /// Raw: the full count from Get-DfsrBacklog's verbose message, when it printed one.
+    pub verbose_count: Option<u64>,
+    /// Raw: records the cmdlet returned (it returns at most 100).
+    pub records: u64,
+    /// Up to 10 backlogged paths.
+    pub sample: Vec<String>,
+    pub error: Option<String>,
+    /// Set by `dfsr::finish`. None when the backlog could not be read.
+    pub count: Option<u64>,
+    /// The count is a lower bound (100 records, no verbose count).
+    pub count_at_least: bool,
+}
+
+/// Result of ps/dfsr.ps1 plus the verdict from `dfsr::finish`. Read-only.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct DfsrReport {
+    /// This server's computer name.
+    pub computer: String,
+    /// Old server as written in the migration's source share.
+    pub old_server: String,
+    /// Fatal: nothing past this could be read.
+    pub error: Option<DfsrError>,
+    pub group_name: Option<String>,
+    pub folder_name: Option<String>,
+    pub domain: Option<String>,
+    /// Content paths of this server's memberships (shown when none matched).
+    pub local_paths: Vec<String>,
+    pub members: Vec<DfsrMember>,
+    /// Member name the script matched to the old server; None when it is not a member.
+    pub old_member: Option<String>,
+    /// TCP 135 answered on the old server. None when not checked.
+    pub old_reachable: Option<bool>,
+    /// DFSR service on this server (Running, Stopped, NotInstalled).
+    pub service_status: Option<String>,
+    pub state_code: Option<i64>,
+    pub state_error: Option<String>,
+    pub connections: Vec<DfsrConnection>,
+    pub backlog: Vec<DfsrBacklog>,
+    // Set by `dfsr::finish`:
+    pub state: DfsrState,
+    /// None when the state does not tell (auto recovery, in error, unknown).
+    pub initial_sync_done: Option<bool>,
+    pub threshold: u64,
+    pub healthy: bool,
+    pub reasons: Vec<String>,
+    pub checked_at: String,
 }
 
 /// One PowerShell module the migration tools need.

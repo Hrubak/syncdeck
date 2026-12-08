@@ -18,7 +18,7 @@ type R<T> = Result<T, String>;
 pub fn seed_job_draft(m: &MigrationDraft) -> JobDraft {
     JobDraft {
         id: None,
-        name: format!("{} — DFSR pre-seed", m.name.trim()),
+        name: format!("{} â€” DFSR pre-seed", m.name.trim()),
         source: m.source_share.trim().to_string(),
         destination: m.target_path.trim().to_string(),
         mode: SyncMode::Copy,
@@ -84,7 +84,7 @@ pub fn save_migration(s: State<AppState>, migration: MigrationDraft) -> R<Migrat
         Some(existing) => Migration { draft: MigrationDraft { id: Some(existing.id.clone()), ..d }, updated_at: now, ..existing },
         None => {
             let id = format!("mig_{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
-            Migration { draft: MigrationDraft { id: Some(id.clone()), ..d }, id, created_at: now.clone(), updated_at: now }
+            Migration { draft: MigrationDraft { id: Some(id.clone()), ..d }, id, created_at: now.clone(), updated_at: now, dfsr_health: None }
         }
     };
     s.store.save_migration(&saved)?;

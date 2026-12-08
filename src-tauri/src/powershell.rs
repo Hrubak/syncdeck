@@ -34,6 +34,8 @@ pub enum Script {
     Prereqs,
     /// Share + NTFS permission report of a migration's source share (read-only).
     Permissions,
+    /// DFS Replication health and backlog of a migration's target folder (read-only).
+    Dfsr,
     /// Test only: returns `$SyncdeckParams` unchanged.
     #[cfg(test)]
     Echo,
@@ -47,6 +49,7 @@ impl Script {
         match self {
             Script::Prereqs => "prereqs",
             Script::Permissions => "permissions",
+            Script::Dfsr => "dfsr",
             #[cfg(test)]
             Script::Echo => "echo",
             #[cfg(test)]
@@ -58,6 +61,7 @@ impl Script {
         match self {
             Script::Prereqs => include_str!("ps/prereqs.ps1"),
             Script::Permissions => include_str!("ps/permissions.ps1"),
+            Script::Dfsr => include_str!("ps/dfsr.ps1"),
             #[cfg(test)]
             Script::Echo => "$SyncdeckParams | ConvertTo-Json -Depth 5 -Compress",
             #[cfg(test)]
@@ -159,7 +163,7 @@ mod tests {
     #[test]
     fn scripts_fit_the_command_line() {
         // Windows command lines are limited to 32767 characters.
-        for s in [Script::Prereqs, Script::Permissions] {
+        for s in [Script::Prereqs, Script::Permissions, Script::Dfsr] {
             assert!(encode(&full_text(s)).len() < 30_000, "{} is too long", s.name());
         }
     }

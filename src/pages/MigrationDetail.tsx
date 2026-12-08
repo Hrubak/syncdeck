@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, Circle, Pencil, Play, ShieldCheck, Trash2,
 import { api } from "../api";
 import { useApp } from "../store/app";
 import { PageHeader } from "../components/PageHeader";
+import { DfsrCard } from "../components/DfsrCard";
 import { PermissionsCard } from "../components/PermissionsCard";
 import { PrereqCard } from "../components/PrereqCard";
 import { Button, Card, PathText, ProgressBar, StatusBadge } from "../components/ui";
@@ -63,7 +64,7 @@ export default function MigrationDetail() {
       if (kind === "preview") nav(`/jobs/${job!.id}/preview`);
     });
 
-  const tick = (key: keyof MigrationChecklist, v: boolean) =>
+  const tick = (key: keyof MigrationChecklist, v: boolean | null) =>
     act(async () => {
       setM(await api.saveMigration({ ...m, checklist: { ...m.checklist, [key]: v } }));
     });
@@ -107,6 +108,8 @@ export default function MigrationDetail() {
 
         <PermissionsCard migrationId={m.id} />
 
+        <DfsrCard migration={m} onChange={setM} />
+
         <Card title="Cutover checklist">
           <ol className="space-y-2.5">
             {c.steps.map((s, i) => (
@@ -119,6 +122,19 @@ export default function MigrationDetail() {
                   </div>
                   {s.detail && <div className="text-[12px] text-fg-2">{s.detail}</div>}
                 </div>
+                {s.key === "dfsrHealthy" && (
+                  <select
+                    className="text-[12px] bg-surface-3 rounded-md px-1.5 py-1 shrink-0"
+                    value={s.override == null ? "auto" : s.override ? "on" : "off"}
+                    disabled={busy}
+                    title="Follow the last DFS Replication check, or force this step"
+                    onChange={(e) => tick("dfsrHealthyOverride", e.target.value === "auto" ? null : e.target.value === "on")}
+                  >
+                    <option value="auto">From last check</option>
+                    <option value="on">Force done</option>
+                    <option value="off">Force not done</option>
+                  </select>
+                )}
                 {s.manual && (
                   <label className="flex items-center gap-1.5 text-[12px] text-fg-2 shrink-0 cursor-pointer">
                     <input type="checkbox" checked={s.state === "done"} disabled={busy} onChange={(e) => tick(s.key as keyof MigrationChecklist, e.target.checked)} />

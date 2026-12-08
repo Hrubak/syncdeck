@@ -44,7 +44,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
 ## User guide
 
 1. **New job.** Name it, pick the source folder, and pick the destination:
-   - a local or UNC folder with the folder button, or
+   - a local or UNC folder with the folder button (a share that needs another account: add it under **Settings → Network credentials** first, see [Network credentials](docs/smb-credentials.md)), or
    - a SharePoint folder with the cloud button: choose or add a connection, sign in, then site → library → folder. First time? Follow [SharePoint setup](docs/sharepoint-setup.md).
 2. **Mode.** *One-way copy* never deletes. *Mirror* also deletes what exists only in the destination (for SharePoint, into the site recycle bin).
 3. **Filters and options.** Exclude lock and temp files, folders, hidden and system files. The command card shows exactly what will run.
@@ -57,7 +57,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
    - To make closing the window quit instead, turn off **Settings → Run in background when window is closed**.
 7. **History** keeps every run's totals, speed curve, failed items and log.
 
-More: [SharePoint setup](docs/sharepoint-setup.md) · [Verify after copy](docs/verification.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
+More: [SharePoint setup](docs/sharepoint-setup.md) · [Network credentials](docs/smb-credentials.md) · [Verify after copy](docs/verification.md) · [Authentication and stored credentials](docs/auth.md) · [Troubleshooting](docs/troubleshooting.md) · [Changelog](CHANGELOG.md)
 
 ## Tips
 

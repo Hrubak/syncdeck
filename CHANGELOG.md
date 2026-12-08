@@ -6,6 +6,14 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Network credentials** (Settings). Save a username and password for a `\\server\share` that
+  your Windows sign-in can't open: another domain, a workgroup server, a NAS. Syncdeck connects
+  with it before every preview, run, verification and path check, and disconnects afterwards.
+  Shares that already open as you are left alone. **Test** checks a credential, and the job
+  editor shows when a path uses one. Passwords are kept only in Windows Credential Manager. See
+  [Network credentials](docs/smb-credentials.md).
+
 ## [0.4.0] - 2026-12-07
 
 ### Added

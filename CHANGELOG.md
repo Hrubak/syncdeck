@@ -13,7 +13,7 @@ All notable changes to Syncdeck are recorded here. The format follows
   - **Create seed job** makes an ordinary robocopy job set up for DFSR pre-seeding
     (`/E /COPY:DATSO /DCOPY:DAT /ZB /MT:64 /R:6 /W:5 /XD DfsrPrivate`), linked to the migration.
   - **Cutover checklist**: Seed complete (from the seed job's last real run) → DFSR healthy →
-    Namespace on new target → Old target removed → No drive maps to old server → No
+    Share created on new server → Namespace on new target → Old target removed → No drive maps to old server → No
     redirects/shortcuts to old server → **Safe to remove old server**. Every step
     after the seed follows its check, with **Force done / Force not done** to override it.
   - Warns when the seed job is switched to Mirror or stops copying security, and that auditing
@@ -67,6 +67,22 @@ All notable changes to Syncdeck are recorded here. The format follows
   - New sixth checklist step **No redirects/shortcuts to old server**, with Force done / Force
     not done. **Safe to remove old server** now needs all six steps; a GPO check made before this
     version asks you to check again.
+  - **Share on this server** card: the first step of a migration that changes anything. A
+    read-only **preview** reads the old share (description, share permissions, access-based
+    enumeration, caching mode) and the shares on this server, then shows the share to create on
+    the target folder, the permissions to grant, what is not copied and why (deny and custom
+    entries, accounts local to the old server, orphaned SIDs, accounts that don't resolve here),
+    and the exact PowerShell. The share name is editable (default: the old name). Permissions
+    are copied from the old share, or set to **Authenticated Users: Full Control**.
+    **Create share** asks you to confirm, reads everything again and refuses if anything changed
+    since the preview, if a share with that name or folder already exists, or if Syncdeck is not
+    running as administrator. **Remove share** (rollback) removes only the share Syncdeck created,
+    only if it still points at the same folder and nobody is connected or has a file open.
+    NTFS permissions and namespace targets are never changed.
+  - New checklist step **Share created on new server** (third of seven), done when the last
+    preview found a share with that name on the target folder, created by Syncdeck or already
+    there. Force done / Force not done override it. **Safe to remove old server** now needs all
+    seven steps; existing migrations show the new step as not done until you preview the share.
   - See [File server migrations](docs/migration.md).
 
 ## [0.5.0] - 2026-12-08

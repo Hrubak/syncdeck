@@ -12,6 +12,7 @@
 //!   dfsr        DFS Replication health and backlog of a migration (read-only)
 //!   dfsn        DFS Namespace folder targets of a migration (read-only)
 //!   gpo         GPO drive maps still pointing at a migration's old server (read-only)
+//!   share       share on the new server: read-only preview, create on confirm, rollback
 //!   powershell local runner for fixed built-in scripts (JSON in/out)
 
 pub mod engine;
@@ -21,6 +22,7 @@ pub mod dfsr;
 pub mod gpo;
 pub mod migration;
 pub mod permissions;
+pub mod share;
 pub mod model;
 pub mod powershell;
 pub mod runs;
@@ -320,6 +322,9 @@ pub fn run() {
             dfsr::migration_dfsr_health,
             dfsn::migration_namespace_check,
             gpo::migration_gpo_drive_check,
+            share::migration_share_plan,
+            share::migration_share_create,
+            share::migration_share_remove,
             smb_commands::smb_list,
             smb_commands::smb_save,
             smb_commands::smb_delete,

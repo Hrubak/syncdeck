@@ -335,6 +335,7 @@ export interface AppSettings {
  */
 export interface MigrationChecklist {
   dfsrHealthyOverride?: boolean | null;
+  shareCreatedOverride?: boolean | null;
   namespaceOnNewTargetOverride?: boolean | null;
   oldTargetRemovedOverride?: boolean | null;
   noOldDriveMapsOverride?: boolean | null;
@@ -365,6 +366,102 @@ export interface Migration extends MigrationDraft {
   namespaceReport?: NamespaceReport | null;
   /** Last GPO check (drive maps, shortcuts, folder redirection); written only by the check itself, kept on save. */
   gpoDriveReport?: GpoDriveReport | null;
+  /** Last share preview (read-only); written only by the preview/create/remove commands, kept on save. */
+  sharePlan?: SharePlan | null;
+  /** The share Syncdeck created for this migration; rollback removes only this one. */
+  shareAction?: ShareAction | null;
+}
+
+// ---- Share on the new server (slice 7). Mirrors model.rs. ----
+
+export type SharePermissionMode = "copy" | "authenticatedUsers";
+export type ShareRight = "read" | "change" | "full";
+
+export interface ShareAccessRaw {
+  account: string;
+  /** SID as resolved on this server; null when it does not resolve here. */
+  sid?: string | null;
+  /** Full, Change, Read or Custom. */
+  right: string;
+  allow: boolean;
+}
+
+export interface ShareGrant {
+  account: string;
+  sid?: string | null;
+  right: ShareRight;
+}
+
+export interface SkippedGrant {
+  account: string;
+  right: string;
+  reason: string;
+}
+
+export interface ShareSettings {
+  name: string;
+  path?: string | null;
+  description?: string | null;
+  folderEnumerationMode?: string | null;
+  cachingMode?: string | null;
+}
+
+export interface ExistingShare extends ShareSettings {
+  access: ShareAccessRaw[];
+  currentUsers?: number | null;
+  openFiles?: number | null;
+}
+
+export interface SharePlan {
+  computer: string;
+  sourceShare: string;
+  targetPath: string;
+  shareName: string;
+  permissionMode: SharePermissionMode;
+  /** PowerShell failed: nothing was read. */
+  error?: string | null;
+  elevated: boolean;
+  targetExists: boolean;
+  source?: ShareSettings | null;
+  sourceMethod?: string | null;
+  sourceError?: string | null;
+  sourceAccess: ShareAccessRaw[];
+  existing: ExistingShare[];
+  existingError?: string | null;
+  description?: string | null;
+  folderEnumerationMode: string;
+  cachingMode: string;
+  grants: ShareGrant[];
+  skipped: SkippedGrant[];
+  notes: string[];
+  /** Why the share cannot be created now; empty = can create. */
+  blockers: string[];
+  canCreate: boolean;
+  /** A share with this name exists on this server at the target folder. */
+  shareReady: boolean;
+  readyReasons: string[];
+  /** What the apply script runs, for display. */
+  command: string;
+  /** Passed back on create; the server refuses when the preview is stale. */
+  fingerprint: string;
+  checkedAt: string;
+}
+
+export interface ShareAction {
+  computer: string;
+  shareName: string;
+  path: string;
+  description?: string | null;
+  folderEnumerationMode: string;
+  cachingMode: string;
+  permissionMode: SharePermissionMode;
+  grants: ShareGrant[];
+  fingerprint: string;
+  createdAt: string;
+  createdBy: string;
+  removedAt?: string | null;
+  removedBy?: string | null;
+  removeNote?: string | null;
 }
 
 // ---- GPO drive maps (slice 5), shortcuts and folder redirection (slice 6). Mirrors model.rs. ----

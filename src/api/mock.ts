@@ -1,5 +1,5 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, GpoDriveMap, GpoDriveReport, GpoDrives, GpoMapClass, GpoRedirect, GpoShortcut, Migration, NamespaceReport, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, GpoDriveMap, GpoDriveReport, GpoDrives, GpoMapClass, GpoRedirect, GpoShortcut, Migration, NamespaceReport, ExistingShare, ShareAccessRaw, ShareAction, ShareGrant, SharePermissionMode, SharePlan, ShareRight, SkippedGrant, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import { seedJobDraft } from "../lib/migration";
 import { shareRoot } from "../lib/smb";
 import {
@@ -656,8 +656,8 @@ export function createMockBackend(): Backend {
       const namespacePath = d.namespacePath?.trim() || null;
       const existing = d.id ? list.find((x) => x.id === d.id) : undefined;
       const m: Migration = existing
-        ? { ...existing, ...d, namespacePath, id: existing.id, dfsrHealth: existing.dfsrHealth ?? null, namespaceReport: existing.namespaceReport ?? null, gpoDriveReport: existing.gpoDriveReport ?? null, updatedAt: now }
-        : { ...d, namespacePath, id: uid("mig"), dfsrHealth: null, namespaceReport: null, gpoDriveReport: null, createdAt: now, updatedAt: now };
+        ? { ...existing, ...d, namespacePath, id: existing.id, dfsrHealth: existing.dfsrHealth ?? null, namespaceReport: existing.namespaceReport ?? null, gpoDriveReport: existing.gpoDriveReport ?? null, sharePlan: existing.sharePlan ?? null, shareAction: existing.shareAction ?? null, updatedAt: now }
+        : { ...d, namespacePath, id: uid("mig"), dfsrHealth: null, namespaceReport: null, gpoDriveReport: null, sharePlan: null, shareAction: null, createdAt: now, updatedAt: now };
       migSave(existing ? list.map((x) => (x.id === m.id ? m : x)) : [...list, m]);
       return m;
     },
@@ -710,6 +710,58 @@ export function createMockBackend(): Backend {
       const next: Migration = { ...m, gpoDriveReport: mockGpoDrives(m.sourceShare, m.namespacePath), updatedAt: new Date().toISOString() };
       migSave(list.map((x) => (x.id === m.id ? next : x)));
       return next;
+    },
+    async migrationSharePlan(migrationId, shareName, permissionMode) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      const name = (shareName ?? "").trim() || uncShareName(m.sourceShare);
+      const bad = shareNameError(name);
+      if (bad) throw new Error(bad);
+      await new Promise((r) => setTimeout(r, 900));
+      return migPut(list, { ...m, sharePlan: mockSharePlan(m, name, permissionMode, list), updatedAt: new Date().toISOString() });
+    },
+    async migrationShareCreate(migrationId, shareName, permissionMode, fingerprint) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      if (m.shareAction && !m.shareAction.removedAt) throw new Error("Syncdeck already created a share for this migration. Remove it first to create it again.");
+      await new Promise((r) => setTimeout(r, 1100));
+      const plan = mockSharePlan(m, shareName.trim(), permissionMode, list);
+      const refuse = plan.blockers[0]
+        ? `The share was not created: ${plan.blockers[0]}`
+        : plan.fingerprint !== fingerprint
+          ? "Something changed since the preview (the old share, the target folder or the shares on this server). Nothing was created: review the new preview and confirm again."
+          : null;
+      if (refuse) {
+        migPut(list, { ...m, sharePlan: plan });
+        throw new Error(refuse);
+      }
+      const action: ShareAction = {
+        computer: plan.computer, shareName: plan.shareName, path: plan.targetPath, description: plan.description, folderEnumerationMode: plan.folderEnumerationMode,
+        cachingMode: plan.cachingMode, permissionMode: plan.permissionMode, grants: plan.grants, fingerprint: plan.fingerprint, createdAt: new Date().toISOString(), createdBy: "CORP\\admin",
+      };
+      const withAction: Migration = { ...m, shareAction: action };
+      const all = list.map((x) => (x.id === m.id ? withAction : x));
+      return migPut(all, { ...withAction, sharePlan: mockSharePlan(withAction, plan.shareName, permissionMode, all), updatedAt: new Date().toISOString() });
+    },
+    async migrationShareRemove(migrationId) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      const rec = m.shareAction;
+      if (!rec || rec.removedAt) throw new Error("Syncdeck has not created a share for this migration");
+      await new Promise((r) => setTimeout(r, 900));
+      const plan = mockSharePlan(m, rec.shareName, rec.permissionMode, list);
+      const e = plan.existing.find((x) => x.name.toLowerCase() === rec.shareName.toLowerCase());
+      if (e && (e.currentUsers || e.openFiles)) {
+        migPut(list, { ...m, sharePlan: plan });
+        throw new Error(`The share ${rec.shareName} is in use (${e.currentUsers} connected user(s), ${e.openFiles} open file(s)). Nothing was removed: try again when it is free.`);
+      }
+      const done: ShareAction = { ...rec, removedAt: new Date().toISOString(), removedBy: e ? "CORP\\admin" : null, removeNote: e ? null : "The share was already gone when you rolled back." };
+      const gone: Migration = { ...m, shareAction: done };
+      const all = list.map((x) => (x.id === m.id ? gone : x));
+      return migPut(all, { ...gone, sharePlan: mockSharePlan(gone, rec.shareName, rec.permissionMode, all), updatedAt: new Date().toISOString() });
     },
     async migrationPrereqs(): Promise<PrereqReport> {
       await new Promise((r) => setTimeout(r, 600));
@@ -1105,7 +1157,126 @@ function legacyGpoReport(r: GpoDriveReport): GpoDriveReport {
   };
 }
 
-const MIG_KEY = "syncdeck.mock.migrations.v5";
+/** \\fs01\Projects -> "Projects". */
+function uncShareName(p: string): string {
+  return p.trim().replace(/^\\+/, "").split("\\").filter(Boolean)[1] ?? "";
+}
+
+/** Same rules as share.rs `validate_share_name`. */
+function shareNameError(n: string): string | null {
+  if (!n.trim()) return "Enter a share name";
+  if (n.trim().length > 80) return "A share name can have at most 80 characters";
+  if (n === "." || n === "..") return `${n} is not a valid share name`;
+  const c = [...n].find((ch) => '\\/[]:|<>+=;,?*"'.includes(ch) || ch.charCodeAt(0) < 32);
+  return c ? `A share name cannot contain '${c}'` : null;
+}
+
+/**
+ * Demo share preview on this server "FS02" (rules written out again; the real app works them out
+ * in share.rs). FS02 already has "Finance" on D:\Shares\Finance and "Data" on E:\Data, plus every
+ * share a demo migration created. An old server starting "noadmin" means Syncdeck is not elevated;
+ * "fs03…" is an older server (no ABE or caching mode). Targets outside D:\Shares do not exist.
+ * A created share whose name contains "inuse" has users connected, so rollback refuses.
+ */
+function mockSharePlan(m: Migration, shareName: string, mode: SharePermissionMode, all: Migration[]): SharePlan {
+  const me = "FS02";
+  const old = (m.sourceShare.replace(/^\\+/, "").split("\\")[0] || "fs01").toLowerCase();
+  const oldShort = old.split(".")[0];
+  const srcName = uncShareName(m.sourceShare) || "Projects";
+  const target = m.targetPath.trim();
+  const norm = (p: string | null | undefined) => (p ?? "").trim().replace(/\\+$/, "").toLowerCase();
+  const share = (name: string, path: string, extra: Partial<ExistingShare> = {}): ExistingShare => ({
+    name, path, description: "", folderEnumerationMode: "Unrestricted", cachingMode: "Manual",
+    access: [{ account: "Everyone", sid: "S-1-1-0", right: "Read", allow: true }], currentUsers: 0, openFiles: 0, ...extra,
+  });
+  const created = all
+    .filter((x) => x.shareAction && !x.shareAction.removedAt)
+    .map((x) => {
+      const a = x.shareAction!;
+      const busy = /inuse/i.test(a.shareName);
+      return share(a.shareName, a.path, {
+        description: a.description, folderEnumerationMode: a.folderEnumerationMode, cachingMode: a.cachingMode,
+        access: a.grants.map((g) => ({ account: g.account, sid: g.sid, right: g.right[0].toUpperCase() + g.right.slice(1), allow: true })),
+        currentUsers: busy ? 2 : 0, openFiles: busy ? 5 : 0,
+      });
+    });
+  const onServer = [share("Finance", "D:\\Shares\\Finance", { description: "Finance (created by hand)", currentUsers: 14, openFiles: 37 }), share("Data", "E:\\Data"), ...created];
+  const existing = onServer.filter((e) => e.name.toLowerCase() === shareName.toLowerCase() || norm(e.path) === norm(target));
+  const win32 = oldShort.startsWith("fs03");
+  const dom = "S-1-5-21-3623811015-3361044348-30300820";
+  const sourceAccess: ShareAccessRaw[] = [
+    { account: "BUILTIN\\Administrators", sid: "S-1-5-32-544", right: "Full", allow: true },
+    { account: `CORP\\${srcName}-RW`, sid: `${dom}-1105`, right: "Change", allow: true },
+    { account: `CORP\\${srcName}-RO`, sid: `${dom}-1106`, right: "Read", allow: true },
+    { account: "CORP\\jsmith", sid: `${dom}-2231`, right: "Read", allow: true },
+    { account: `${oldShort.toUpperCase()}\\Scanners`, sid: null, right: "Change", allow: true },
+    { account: `${dom}-1874`, sid: null, right: "Read", allow: true },
+    { account: "CORP\\Contractors", sid: `${dom}-1300`, right: "Full", allow: false },
+  ];
+  const p: SharePlan = {
+    computer: me, sourceShare: m.sourceShare.trim(), targetPath: target, shareName, permissionMode: mode, error: null,
+    elevated: !oldShort.startsWith("noadmin"), targetExists: /^D:\\Shares\\/i.test(target),
+    source: { name: srcName, path: `D:\\Shares\\${srcName}`, description: `${srcName} files`, folderEnumerationMode: win32 ? null : "AccessBased", cachingMode: win32 ? null : "Manual" },
+    sourceMethod: win32 ? "Win32_Share" : "Get-SmbShare", sourceError: null, sourceAccess, existing, existingError: null,
+    description: `${srcName} files`, folderEnumerationMode: win32 ? "Unrestricted" : "AccessBased", cachingMode: "Manual",
+    grants: [], skipped: [], notes: [], blockers: [], canCreate: false, shareReady: false, readyReasons: [], command: "", fingerprint: "", checkedAt: new Date().toISOString(),
+  };
+  if (win32) p.notes.push("The old server does not report access-based enumeration or the caching mode (Windows Server 2008 R2 or older): the defaults are used (ABE off, manual caching).");
+  if (mode === "copy") {
+    const rank: Record<ShareRight, number> = { read: 0, change: 1, full: 2 };
+    for (const a of sourceAccess) {
+      const skip = (reason: string) => p.skipped.push({ account: a.account, right: a.right, reason } satisfies SkippedGrant);
+      const host = a.account.includes("\\") ? a.account.split("\\")[0].toLowerCase() : "";
+      const right = (["Full", "Change", "Read"].includes(a.right) ? a.right.toLowerCase() : null) as ShareRight | null;
+      if (!a.allow) skip("Deny entry: not copied. Add it by hand if you still need it.");
+      else if (!right) skip("Custom share right: not copied.");
+      else if (host && host === oldShort) skip("Local account on the old server: it does not exist on this server.");
+      else if (a.account.startsWith("S-1-")) skip("Orphaned SID: the account no longer exists.");
+      else if (!a.sid) skip("Does not resolve on this server.");
+      else {
+        const g = p.grants.find((x) => x.sid === a.sid);
+        if (g) g.right = rank[right] > rank[g.right] ? right : g.right;
+        else p.grants.push({ account: a.account, sid: a.sid, right } satisfies ShareGrant);
+      }
+    }
+  } else {
+    p.grants = [{ account: "NT AUTHORITY\\Authenticated Users", sid: "S-1-5-11", right: "full" }];
+  }
+  const same = existing.find((e) => e.name.toLowerCase() === shareName.toLowerCase());
+  if (!/^[A-Za-z]:\\/.test(target)) p.blockers.push("The target folder must be a local path on this server, like D:\\Shares\\Projects.");
+  else if (!p.targetExists) p.blockers.push(`The target folder ${target} does not exist on this server. Run the seed job first.`);
+  if (same && norm(same.path) === norm(target)) p.blockers.push(`\\\\${me}\\${same.name} already exists on the target folder: nothing to create.`);
+  else if (same) p.blockers.push(`A share named ${same.name} already exists on ${me} at ${same.path}.`);
+  for (const e of existing.filter((e) => norm(e.path) === norm(target) && e.name.toLowerCase() !== shareName.toLowerCase())) {
+    p.blockers.push(`The target folder is already shared as ${e.name}. To use that share, set the share name to ${e.name} and preview again.`);
+  }
+  if (!p.grants.length) p.blockers.push("No share permission can be copied from the old share. Choose Authenticated Users: Full Control, or fix the old share's permissions.");
+  if (!p.elevated) p.blockers.push("Syncdeck is not running as administrator on this server. Restart it with Run as administrator to create the share.");
+  p.canCreate = p.blockers.length === 0;
+  p.readyReasons = same && norm(same.path) === norm(target) ? [] : same ? [`The share ${same.name} on ${me} points at ${same.path}, not the target folder.`] : [`There is no share named ${shareName} on ${me} yet.`];
+  p.shareReady = p.readyReasons.length === 0;
+  const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
+  const by = (r: ShareRight, param: string) => {
+    const n = p.grants.filter((g) => g.right === r).map((g) => q(g.account));
+    return n.length ? ` -${param} ${n.join(",")}` : "";
+  };
+  p.command = `New-SmbShare -Name ${q(shareName)} -Path ${q(target)}${p.description ? ` -Description ${q(p.description)}` : ""} -FolderEnumerationMode ${p.folderEnumerationMode} -CachingMode ${p.cachingMode}${by("full", "FullAccess")}${by("change", "ChangeAccess")}${by("read", "ReadAccess")}`;
+  p.fingerprint = String(hashStr(JSON.stringify([shareName, mode, target, p.grants, existing.map((e) => [e.name, e.path]), p.elevated])));
+  return p;
+}
+
+function hashStr(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619) >>> 0;
+  return h;
+}
+
+function migPut(list: Migration[], next: Migration): Migration {
+  migSave(list.map((x) => (x.id === next.id ? next : x)));
+  return next;
+}
+
+const MIG_KEY = "syncdeck.mock.migrations.v6";
 function migLoad(): Migration[] {
   try {
     const raw = localStorage.getItem(MIG_KEY);
@@ -1122,7 +1293,7 @@ function migLoad(): Migration[] {
       targetPath: "D:\\Shares\\Projects",
       namespacePath: "\\\\corp.local\\files\\Projects",
       seedJobId: null,
-      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null, noOldGpoPathsOverride: null },
+      checklist: { dfsrHealthyOverride: null, shareCreatedOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null, noOldGpoPathsOverride: null },
       dfsrHealth: mockDfsr("\\\\fs01\\Projects", "D:\\Shares\\Projects"),
       namespaceReport: mockNamespace("\\\\fs01\\Projects", "D:\\Shares\\Projects", "\\\\corp.local\\files\\Projects"),
       gpoDriveReport: mockGpoDrives("\\\\fs01\\Projects", "\\\\corp.local\\files\\Projects"),
@@ -1136,7 +1307,7 @@ function migLoad(): Migration[] {
       targetPath: "D:\\Shares\\Finance",
       namespacePath: "\\\\corp.local\\files\\Finance",
       seedJobId: null,
-      checklist: { dfsrHealthyOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null, noOldGpoPathsOverride: null },
+      checklist: { dfsrHealthyOverride: null, shareCreatedOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null, noOldGpoPathsOverride: null },
       dfsrHealth: mockDfsr("\\\\fs03\\Finance", "D:\\Shares\\Finance"),
       // Checked before slice 6: drive maps only, so "No redirects/shortcuts" asks to check again.
       gpoDriveReport: legacyGpoReport(mockGpoDrives("\\\\fs03\\Finance", "\\\\corp.local\\files\\Finance")),
@@ -1144,6 +1315,8 @@ function migLoad(): Migration[] {
       updatedAt: now,
     },
   ];
+  // FS02 already has a hand-made Finance share on the target folder: the step is done (adopted).
+  demo[1].sharePlan = mockSharePlan(demo[1], "Finance", "copy", demo);
   migSave(demo);
   return demo;
 }

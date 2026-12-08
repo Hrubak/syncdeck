@@ -10,6 +10,7 @@ import { GpoDrivesCard } from "../components/GpoDrivesCard";
 import { NamespaceCard } from "../components/NamespaceCard";
 import { PermissionsCard } from "../components/PermissionsCard";
 import { PrereqCard } from "../components/PrereqCard";
+import { ShareCard } from "../components/ShareCard";
 import { Button, Card, PathText, ProgressBar, StatusBadge } from "../components/ui";
 import { checklist, MS_PRESEED_COMMAND, seedJobWarnings, type ChecklistStep } from "../lib/migration";
 import { fmtDateTime, pct } from "../lib/format";
@@ -18,6 +19,7 @@ import type { Migration, MigrationChecklist } from "../lib/types";
 /** Checklist steps the user can force on or off, and the override each one stores. */
 const OVERRIDE_KEY: Partial<Record<ChecklistStep["key"], keyof MigrationChecklist>> = {
   dfsrHealthy: "dfsrHealthyOverride",
+  shareCreated: "shareCreatedOverride",
   namespaceOnNewTarget: "namespaceOnNewTargetOverride",
   oldTargetRemoved: "oldTargetRemovedOverride",
   noOldDriveMaps: "noOldDriveMapsOverride",
@@ -118,6 +120,8 @@ export default function MigrationDetail() {
         </Card>
 
         <PermissionsCard migrationId={m.id} />
+
+        <ShareCard migration={m} onChange={setM} />
 
         <DfsrCard migration={m} onChange={setM} />
 

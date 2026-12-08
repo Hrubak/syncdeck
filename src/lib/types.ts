@@ -99,6 +99,23 @@ export interface SpProfile {
   hasCredential: boolean;
 }
 
+/** Saved credentials for one \\server\share. The password lives only in Windows Credential Manager. */
+export interface SmbCredential {
+  id: string;
+  /** Normalized, lower-case \\server\share. */
+  root: string;
+  username: string;
+  hasPassword: boolean;
+}
+
+export interface SmbCredentialInput {
+  id?: string;
+  root: string;
+  username: string;
+  /** Empty or omitted keeps the stored password. */
+  password?: string;
+}
+
 export interface SpProfileInput {
   id?: string;
   label: string;

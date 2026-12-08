@@ -1,5 +1,5 @@
 import type { SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
-import type { Migration, MigrationDraft, PermissionReport, PrereqReport, SharePermissionMode } from "../lib/types";
+import type { Migration, MigrationDraft, NamespaceActionKind, PermissionReport, PrereqReport, SharePermissionMode } from "../lib/types";
 import type { AppSettings, FolderStat, ItemPage, ItemQuery, Job, JobDraft, Progress, RunFinished, RunKind, RunSummary } from "../lib/types";
 
 export type Unsubscribe = () => void;
@@ -76,6 +76,12 @@ export interface Backend {
   migrationShareCreate(migrationId: string, shareName: string, permissionMode: SharePermissionMode, fingerprint: string): Promise<Migration>;
   /** WRITES: removes the share Syncdeck created for this migration (refused when changed or in use). */
   migrationShareRemove(migrationId: string): Promise<Migration>;
+  /** Read-only preview of the namespace target changes (runs the namespace check too); stored on the migration. Path null = suggested. */
+  migrationNamespacePlan(migrationId: string, newTargetPath: string | null): Promise<Migration>;
+  /** WRITES: one confirmed namespace change (refused when the preview is stale or blocked). */
+  migrationNamespaceChange(migrationId: string, kind: NamespaceActionKind, newTargetPath: string | null, fingerprint: string): Promise<Migration>;
+  /** WRITES: undoes the recorded namespace change at `index` (newest active first; refused when changed since). */
+  migrationNamespaceUndo(migrationId: string, index: number): Promise<Migration>;
 
   // App settings and schedule pause (pause is in memory only; resets on restart)
   getSettings(): Promise<AppSettings>;

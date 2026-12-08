@@ -57,7 +57,7 @@ export default function MigrationEditor() {
               <Field label="Target folder (this server)" hint="The folder that becomes the replicated folder on the new server.">
                 <input className={`${inputCls} font-mono`} value={d.targetPath} onChange={(e) => set({ targetPath: e.target.value })} placeholder="D:\Shares\Projects" />
               </Field>
-              <Field label="DFS namespace folder (optional)" hint="Used by later steps (namespace targets). Not changed by Syncdeck.">
+              <Field label="DFS namespace folder (optional)" hint="Read by the namespace check. Syncdeck changes its targets only when you confirm a change in Switch the namespace.">
                 <input className={`${inputCls} font-mono`} value={d.namespacePath ?? ""} onChange={(e) => set({ namespacePath: e.target.value })} placeholder="\\corp.local\files\Projects" />
               </Field>
             </div>

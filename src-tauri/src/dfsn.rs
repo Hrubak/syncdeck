@@ -8,7 +8,9 @@
 //!   migration's target folder, in an online folder;
 //! - "Old target removed": no online target on the old server (offline or absent both count).
 //! The last result is stored on the migration and drives those two checklist steps.
-//! Nothing here changes DFSN configuration or shares.
+//! Nothing here changes DFSN configuration or shares; the changes (slice 8) live in `switch`.
+
+pub mod switch;
 
 use tauri::State;
 
@@ -22,12 +24,12 @@ use crate::AppState;
 type R<T> = Result<T, String>;
 
 /// Lower-case, `/` as `\`, no trailing `\`: for comparing Windows paths.
-fn norm(p: &str) -> String {
+pub(crate) fn norm(p: &str) -> String {
     p.trim().replace('/', r"\").trim_end_matches('\\').to_ascii_lowercase()
 }
 
 /// `\\host\share\sub\dir` -> ("host", "sub\dir"); None when not a UNC path with a share.
-fn target_parts(t: &str) -> Option<(String, String)> {
+pub(crate) fn target_parts(t: &str) -> Option<(String, String)> {
     let p = t.trim().replace('/', r"\");
     let rest = p.strip_prefix(r"\\")?;
     let parts: Vec<&str> = rest.split('\\').filter(|s| !s.is_empty()).collect();
@@ -121,29 +123,35 @@ fn failed(base: NamespaceReport, msg: String) -> NamespaceReport {
     finish(NamespaceReport { error: Some(NamespaceError { code: NamespaceErrorCode::ScriptFailed, message: msg }), ..base })
 }
 
+/// The migration's side of a namespace check; fails when the migration lacks what it needs.
+pub(crate) fn report_base(m: &Migration) -> R<NamespaceReport> {
+    let ns = m.draft.namespace_path.as_deref().map(str::trim).filter(|p| !p.is_empty()).ok_or("Set the DFS namespace folder on this migration first")?.to_string();
+    let (old_server, _) = split_unc(&m.draft.source_share).ok_or(r"Source share must be a UNC path like \\oldfs\Projects")?;
+    Ok(NamespaceReport {
+        computer: std::env::var("COMPUTERNAME").unwrap_or_default(),
+        namespace_path: ns,
+        old_server,
+        target_path: m.draft.target_path.trim().to_string(),
+        ..Default::default()
+    })
+}
+
+/// Runs `ps/dfsn.ps1` (read-only, blocking). `share_name`: also read that share on this server.
+pub(crate) fn run_check(base: NamespaceReport, share_name: Option<&str>) -> NamespaceReport {
+    let params = serde_json::json!({ "namespacePath": base.namespace_path, "shareName": share_name });
+    match powershell::run::<NamespaceReport>(Script::Dfsn, &params, DEFAULT_TIMEOUT) {
+        // The script reports raw facts only; the migration's side comes from `base`.
+        Ok(raw) => finish(NamespaceReport { old_server: base.old_server.clone(), target_path: base.target_path.clone(), ..raw }),
+        Err(e) => failed(base, e),
+    }
+}
+
 /// Runs the namespace check for a migration, stores the result on it and returns the migration.
 #[tauri::command]
 pub async fn migration_namespace_check(s: State<'_, AppState>, migration_id: String) -> R<Migration> {
     let m = s.store.migration(&migration_id)?.ok_or("Migration not found")?;
-    let ns = m.draft.namespace_path.as_deref().map(str::trim).filter(|p| !p.is_empty()).ok_or("Set the DFS namespace folder on this migration first")?.to_string();
-    let (old_server, _) = split_unc(&m.draft.source_share).ok_or(r"Source share must be a UNC path like \\oldfs\Projects")?;
-    let base = NamespaceReport {
-        computer: std::env::var("COMPUTERNAME").unwrap_or_default(),
-        namespace_path: ns.clone(),
-        old_server,
-        target_path: m.draft.target_path.trim().to_string(),
-        ..Default::default()
-    };
-    let report = tauri::async_runtime::spawn_blocking(move || {
-        let params = serde_json::json!({ "namespacePath": ns });
-        match powershell::run::<NamespaceReport>(Script::Dfsn, &params, DEFAULT_TIMEOUT) {
-            // The script reports raw facts only; the migration's side comes from `base`.
-            Ok(raw) => finish(NamespaceReport { old_server: base.old_server.clone(), target_path: base.target_path.clone(), ..raw }),
-            Err(e) => failed(base, e),
-        }
-    })
-    .await
-    .map_err(|e| e.to_string())?;
+    let base = report_base(&m)?;
+    let report = tauri::async_runtime::spawn_blocking(move || run_check(base, None)).await.map_err(|e| e.to_string())?;
     // Re-read so a save made while the check ran is not lost.
     let mut m = s.store.migration(&migration_id)?.ok_or("Migration not found")?;
     m.namespace_report = Some(report);
@@ -304,9 +312,11 @@ mod tests {
     #[test]
     #[ignore = "runs PowerShell; cargo test --lib -- --ignored dfsn_script_runs_here"]
     fn dfsn_script_runs_here() {
-        let v = powershell::run_json(Script::Dfsn, &json!({ "namespacePath": r"\\corp.invalid\files\Nope" }), DEFAULT_TIMEOUT).unwrap();
+        let v = powershell::run_json(Script::Dfsn, &json!({ "namespacePath": r"\\corp.invalid\files\Nope", "shareName": "SyncdeckNoSuchShare" }), DEFAULT_TIMEOUT).unwrap();
         println!("{v}");
         let r = finish(serde_json::from_value(v).unwrap());
+        let s = r.planned_share.as_ref().expect("planned share read");
+        assert!(s.path.is_none() && s.error.is_some(), "{s:?}");
         assert!(matches!(r.error.map(|e| e.code), Some(NamespaceErrorCode::ModuleMissing | NamespaceErrorCode::QueryFailed)));
     }
 

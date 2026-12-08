@@ -38,6 +38,9 @@ locally on that server: there is no agent and no PowerShell remoting.
    checklist.
 5. **Share on this server**: preview the share for the target folder, then create it (needs
    Syncdeck running as administrator). See [Share on this server](#share-on-this-server).
+6. **Switch the namespace**: once DFS Replication is healthy, add this server's share as a
+   namespace folder target, bring it online, then take the old target offline. See
+   [Switch the namespace](#switch-the-namespace).
 
 ## The seed job
 
@@ -313,6 +316,78 @@ The check has been run only on a machine without the DFSN module ("module missin
 real namespace has been checked against Microsoft's documentation but **not yet against a live
 namespace**.
 
+## Switch the namespace
+
+The **Switch the namespace** card points the migration's **DFS namespace folder** at this server.
+It is the second step that changes anything. The preview only reads; each change and each undo
+has its own confirm. It needs the share on this server (see
+[Share on this server](#share-on-this-server)) and an account with rights on the namespace
+(Domain Admins, or delegated management of the namespace). It does not need administrator rights
+on this server.
+
+1. **Preview changes** (read-only) runs the namespace check (the **DFS Namespace** card updates
+   too) and reads the share on this server, then shows three changes with the exact PowerShell:
+   1. **Add target**: `\\<this server>\<share>` as a folder target. The path follows the old
+      target's style: `\\fs02.corp.local\Projects` when the old target uses a DNS name, else
+      `\\FS02\Projects`. You can edit it (it must still be this server and the share). It is
+      added **Online** only when the last **DFS Replication** check is Healthy and at most 24
+      hours old; otherwise **Offline**. Referral priority stays at the default.
+   2. **Bring online**: shown when a target on this server is Offline. Same DFS Replication rule.
+   3. **Take old offline**: sets every **Online** target of the old server **Offline** in one
+      action (for example `\\FS01\Projects` and `\\fs01.corp.local\Projects`). Allowed only when the
+      check shows a target on this server **Online** on the target folder. The old targets stay
+      in the namespace: undo sets them back Online.
+2. Each button opens a confirm panel with the PowerShell that runs. On confirm Syncdeck runs the
+   preview again and refuses if anything changed since the one you confirmed (a target, the
+   share, or the DFS Replication check getting older than 24 hours). Then it makes the change and
+   records it: which targets, their state before and after, when and by which Windows account.
+3. **Undo** sits on the newest change that is not undone yet: changes are undone newest first,
+   so the new target can't be removed while the old one is still offline. Undo changes only the
+   recorded targets and only if they still look the way Syncdeck left them; it never leaves the
+   folder without an Online target. If the targets are already back (changed by hand), the record
+   is closed and nothing else happens.
+
+The checklist steps **Namespace on new target** and **Old target removed** still follow the
+namespace check, which runs again after every change. **Force done** never unlocks a change: the
+gates use fresh checks only.
+
+Clients keep the old referral until their referral cache expires (the folder's referral TTL,
+1800 seconds by default). To switch a client sooner, run `dfsutil cache referral flush` on that
+client. Syncdeck never changes clients.
+
+### When it refuses
+
+- **Add target**: no share yet (create it first), the share points at another folder, the path
+  is not this server or not the share, or this server already has a target with that share.
+- **Bring online**: the DFS Replication check is not Healthy, missing, or older than 24 hours
+  (check again), or the target's share points at another folder.
+- **Take old offline**: the new target is not Online on the target folder yet, or the old server
+  has no Online target.
+- **Any change**: the namespace can't be read, something changed since the preview, or
+  **access denied**: the account Syncdeck runs as has no rights on the namespace. Syncdeck never
+  tries another account; start it as an account that has the rights.
+- **Undo**: a later change is not undone yet, the change was made on another server or for
+  another namespace folder (undo it by hand), the target changed state since, or it would leave
+  the folder with no Online target.
+
+### What it never does
+
+Remove the old target, change referral priority or namespace and folder settings, touch the old
+server, shares, NTFS permissions or DFS Replication, or flush client caches. Remove the old
+target by hand in DFS Management once **Safe to remove old server** shows.
+
+### How it writes
+
+`New-DfsnFolderTarget`, `Remove-DfsnFolderTarget` (undo of an add only) and
+`Set-DfsnFolderTarget -State` (nothing else). The script reads the folder and its targets again
+right before writing and stops on any difference. Values go to PowerShell as data, never as
+script text.
+
+### Not tested against a real namespace yet
+
+The changes have been tested only against the demo backend and with unit tests. **They have not
+run against a real namespace yet.** Try them in a lab namespace first.
+
 ## GPO Paths check
 
 The **GPO Paths** card looks for GPO settings that still point at the old server: Group Policy
@@ -424,5 +499,5 @@ Deleting a migration only removes the migration record. The seed job and its his
 
 ## Coming later
 
-More writes with preview and rollback: switching namespace targets (add the new target, take
-the old one offline).
+Removing the old target and the old share once **Safe to remove old server** shows stays
+manual for now.

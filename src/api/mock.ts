@@ -1,5 +1,5 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, GpoDriveMap, GpoDriveReport, GpoDrives, GpoMapClass, GpoRedirect, GpoShortcut, Migration, NamespaceReport, ExistingShare, ShareAccessRaw, ShareAction, ShareGrant, SharePermissionMode, SharePlan, ShareRight, SkippedGrant, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, GpoDriveMap, GpoDriveReport, GpoDrives, GpoMapClass, GpoRedirect, GpoShortcut, Migration, NamespaceAction, NamespacePlan, NamespaceReport, ExistingShare, ShareAccessRaw, ShareAction, ShareGrant, SharePermissionMode, SharePlan, ShareRight, SkippedGrant, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
 import { seedJobDraft } from "../lib/migration";
 import { shareRoot } from "../lib/smb";
 import {
@@ -656,8 +656,8 @@ export function createMockBackend(): Backend {
       const namespacePath = d.namespacePath?.trim() || null;
       const existing = d.id ? list.find((x) => x.id === d.id) : undefined;
       const m: Migration = existing
-        ? { ...existing, ...d, namespacePath, id: existing.id, dfsrHealth: existing.dfsrHealth ?? null, namespaceReport: existing.namespaceReport ?? null, gpoDriveReport: existing.gpoDriveReport ?? null, sharePlan: existing.sharePlan ?? null, shareAction: existing.shareAction ?? null, updatedAt: now }
-        : { ...d, namespacePath, id: uid("mig"), dfsrHealth: null, namespaceReport: null, gpoDriveReport: null, sharePlan: null, shareAction: null, createdAt: now, updatedAt: now };
+        ? { ...existing, ...d, namespacePath, id: existing.id, dfsrHealth: existing.dfsrHealth ?? null, namespaceReport: existing.namespaceReport ?? null, gpoDriveReport: existing.gpoDriveReport ?? null, sharePlan: existing.sharePlan ?? null, shareAction: existing.shareAction ?? null, namespacePlan: existing.namespacePlan ?? null, namespaceActions: existing.namespaceActions ?? [], updatedAt: now }
+        : { ...d, namespacePath, id: uid("mig"), dfsrHealth: null, namespaceReport: null, gpoDriveReport: null, sharePlan: null, shareAction: null, namespacePlan: null, namespaceActions: [], createdAt: now, updatedAt: now };
       migSave(existing ? list.map((x) => (x.id === m.id ? m : x)) : [...list, m]);
       return m;
     },
@@ -698,9 +698,102 @@ export function createMockBackend(): Backend {
       if (!m) throw new Error("Migration not found");
       if (!m.namespacePath?.trim()) throw new Error("Set the DFS namespace folder on this migration first");
       await new Promise((r) => setTimeout(r, 800));
-      const next: Migration = { ...m, namespaceReport: mockNamespace(m.sourceShare, m.targetPath, m.namespacePath), updatedAt: new Date().toISOString() };
+      const next: Migration = { ...m, namespaceReport: mockNamespace(m.sourceShare, m.targetPath, m.namespacePath, list), updatedAt: new Date().toISOString() };
       migSave(list.map((x) => (x.id === m.id ? next : x)));
       return next;
+    },
+    async migrationNamespacePlan(migrationId, newTargetPath) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      await new Promise((r) => setTimeout(r, 700));
+      return mockNsRefresh(list, m, newTargetPath);
+    },
+    async migrationNamespaceChange(migrationId, kind, newTargetPath, fingerprint) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      await new Promise((r) => setTimeout(r, 900));
+      const fresh = mockNsRefresh(list, m, newTargetPath);
+      const p = fresh.namespacePlan!;
+      const blockers = kind === "addTarget" ? p.addBlockers : kind === "bringOnline" ? p.onlineBlockers : p.offlineBlockers;
+      if (blockers.length) throw new Error(`Nothing was changed: ${blockers[0]}`);
+      if (p.fingerprint !== fingerprint) throw new Error("Something changed in the namespace, the share or the DFS Replication check since the preview. Nothing was changed: review the new preview and confirm again.");
+      const ns = p.namespacePath;
+      const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
+      const setState = (tp: string, s: string) => `Set-DfsnFolderTarget -Path ${q(ns)} -TargetPath ${q(tp)} -State ${s}`;
+      const base = { kind, computer: p.computer, namespacePath: ns, fingerprint: p.fingerprint, doneAt: new Date().toISOString(), doneBy: "CORP\\admin", undoneAt: null, undoneBy: null, undoNote: null };
+      let rec: NamespaceAction;
+      if (kind === "addTarget") {
+        mockNsApply(ns, (ts) => ts.push({ targetPath: p.newTargetPath, state: p.newTargetState, priorityClass: "SiteCostNormal", priorityRank: 0 }));
+        rec = { ...base, targets: [{ targetPath: p.newTargetPath, previousState: null, newState: p.newTargetState }], undoCommands: [`Remove-DfsnFolderTarget -Path ${q(ns)} -TargetPath ${q(p.newTargetPath)}`] };
+      } else if (kind === "bringOnline") {
+        const tp = p.onlineTarget!;
+        mockNsApply(ns, (ts) => ts.filter((t) => nsNorm(t.targetPath) === nsNorm(tp)).forEach((t) => (t.state = "Online")));
+        rec = { ...base, targets: [{ targetPath: tp, previousState: "Offline", newState: "Online" }], undoCommands: [setState(tp, "Offline")] };
+      } else {
+        const olds = p.oldOnlineTargets;
+        mockNsApply(ns, (ts) => ts.filter((t) => olds.some((o) => nsNorm(o) === nsNorm(t.targetPath))).forEach((t) => (t.state = "Offline")));
+        rec = { ...base, targets: olds.map((t) => ({ targetPath: t, previousState: "Online", newState: "Offline" })), undoCommands: olds.map((t) => setState(t, "Online")) };
+      }
+      const all = migLoad();
+      const withRec = migPut(all, { ...fresh, namespaceActions: [...(fresh.namespaceActions ?? []), rec] });
+      return mockNsRefresh(migLoad(), withRec, newTargetPath);
+    },
+    async migrationNamespaceUndo(migrationId, index) {
+      const list = migLoad();
+      const m = list.find((x) => x.id === migrationId);
+      if (!m) throw new Error("Migration not found");
+      await new Promise((r) => setTimeout(r, 900));
+      const requested = m.namespacePlan?.newTargetPath || null;
+      const fresh = mockNsRefresh(list, m, requested);
+      const acts = fresh.namespaceActions ?? [];
+      const rec = acts[index];
+      if (!rec) throw new Error("This change is not recorded.");
+      if (rec.undoneAt) throw new Error("This change was already undone.");
+      if (acts.slice(index + 1).some((a) => !a.undoneAt)) throw new Error("Undo the later namespace change first: changes are undone newest first.");
+      const r = fresh.namespaceReport!;
+      if (nsNorm(rec.namespacePath) !== nsNorm(r.namespacePath)) throw new Error(`The migration's namespace folder changed since this change was made on ${rec.namespacePath}. Undo it by hand.`);
+      if (r.error) throw new Error(`Nothing was changed: the namespace could not be read: ${r.error.message}`);
+      const ns = rec.namespacePath;
+      const find = (tp: string) => r.targets.find((t) => nsNorm(t.targetPath) === nsNorm(tp));
+      const onlineOthers = (tp: string) => r.targets.filter((t) => t.online && nsNorm(t.targetPath) !== nsNorm(tp)).length;
+      let note: string | null = null;
+      let by: string | null = "CORP\\admin";
+      const first = rec.targets[0];
+      if (rec.kind === "addTarget") {
+        const t = find(first.targetPath);
+        if (!t) [note, by] = ["The added target was already gone.", null];
+        else {
+          if (t.state !== first.newState) throw new Error(`${t.targetPath} is now ${t.state}, not ${first.newState} as Syncdeck added it. Nothing was changed: change it back or remove it by hand.`);
+          if (t.online && !onlineOthers(t.targetPath)) throw new Error(`${t.targetPath} is the only Online target of ${ns}. Nothing was changed.`);
+          mockNsApply(ns, (ts) => ts.splice(ts.findIndex((x) => nsNorm(x.targetPath) === nsNorm(t.targetPath)), 1));
+        }
+      } else if (rec.kind === "bringOnline") {
+        const t = find(first.targetPath);
+        if (!t) [note, by] = ["The target was already gone.", null];
+        else if (!t.online) [note, by] = ["The target was already Offline.", null];
+        else {
+          if (!onlineOthers(t.targetPath)) throw new Error(`${t.targetPath} is the only Online target of ${ns}. Nothing was changed.`);
+          mockNsApply(ns, (ts) => ts.filter((x) => nsNorm(x.targetPath) === nsNorm(t.targetPath)).forEach((x) => (x.state = "Offline")));
+        }
+      } else {
+        const back: string[] = [];
+        const skipped: string[] = [];
+        for (const x of rec.targets) {
+          const t = find(x.targetPath);
+          if (!t) skipped.push(`${x.targetPath} is gone`);
+          else if (t.online) skipped.push(`${x.targetPath} is already Online`);
+          else back.push(t.targetPath);
+        }
+        note = skipped.length ? `Skipped: ${skipped.join("; ")}.` : null;
+        if (!back.length) by = null;
+        else mockNsApply(ns, (ts) => ts.filter((x) => back.some((b) => nsNorm(b) === nsNorm(x.targetPath))).forEach((x) => (x.state = "Online")));
+      }
+      const all = migLoad();
+      const undone = acts.map((a, i) => (i === index ? { ...a, undoneAt: new Date().toISOString(), undoneBy: by, undoNote: note } : a));
+      const saved = migPut(all, { ...fresh, namespaceActions: undone });
+      return mockNsRefresh(migLoad(), saved, requested);
     },
     async migrationGpoDriveCheck(migrationId) {
       const list = migLoad();
@@ -995,21 +1088,68 @@ function mockDfsr(sourceShare: string, targetPath: string): DfsrReport {
 }
 
 /**
- * Demo namespace report for this server "FS02" (verdicts written out; the real app computes them
- * in dfsn.rs). A namespace host starting "nomodule" has no DFSN module; a root path (no folder)
- * is not a folder. Source "fs01…" is cut over (FS02 online, old offline); folder "Finance" has an
- * FS02 share pointing at the wrong folder and the old target online; anything else has no FS02
- * target yet.
+ * Demo namespace for this server "FS02", stateful per namespace folder (key NS_KEY) so slice 8
+ * changes and undo can be tried; verdicts and plans are written out again here (the real app
+ * computes them in dfsn.rs / dfsn/switch.rs). Seeds: a namespace host starting "nomodule" has no
+ * DFSN module; a root path (no folder) is not a folder. A folder starting "eng" is before
+ * cutover with two old targets (short and DNS name); old server "fs01…" is cut over (FS02 online,
+ * old offline); folder "Finance" has an FS02 target on the wrong folder and the old target
+ * online; anything else has no FS02 target yet. Changes: a namespace host starting "denied"
+ * refuses with access denied; "busy" flips a branch target on every read (stale preview).
  */
-function mockNamespace(sourceShare: string, targetPath: string, namespacePath: string): NamespaceReport {
-  const me = "FS02";
+interface MockNsTarget {
+  targetPath: string;
+  state: string;
+  priorityClass?: string | null;
+  priorityRank?: number | null;
+  /** Fixed share path for seeded FS02 targets; others look up FS02's shares. */
+  sharePath?: string | null;
+}
+const NS_ME = "FS02";
+const NS_KEY = "syncdeck.mock.dfsn.v1";
+const short = (h: string) => h.trim().split(".")[0].toLowerCase();
+const uncHost = (p: string) => p.trim().replace(/^\\+/, "").split("\\")[0] ?? "";
+const nsNorm = (p: string | null | undefined) => (p ?? "").trim().replace(/\\+$/, "").toLowerCase();
+function nsLoad(): Record<string, MockNsTarget[]> {
+  try {
+    return JSON.parse(localStorage.getItem(NS_KEY) ?? "{}");
+  } catch {
+    return {};
+  }
+}
+function nsSave(v: Record<string, MockNsTarget[]>) {
+  localStorage.setItem(NS_KEY, JSON.stringify(v));
+}
+function nsSeed(old: string, folder: string, target: string): MockNsTarget[] {
+  const t = (host: string, online: boolean, extra: Partial<MockNsTarget> = {}): MockNsTarget => ({
+    targetPath: `\\\\${host}\\${folder}`, state: online ? "Online" : "Offline", priorityClass: "SiteCostNormal", priorityRank: 0, ...extra,
+  });
+  if (folder.toLowerCase().startsWith("eng")) return [t(`${old.toLowerCase()}.corp.local`, true), t(old, true), t("BRANCH01", true, { priorityClass: "GlobalLow" })];
+  if (old.toLowerCase().startsWith("fs01")) return [t(old, false), t(NS_ME, true, { sharePath: target }), t("BRANCH01", true, { priorityClass: "GlobalLow" })];
+  if (folder.toLowerCase() === "finance") return [t(old, true), t(NS_ME, true, { sharePath: `E:\\Old\\${folder}` })];
+  return [t(old, true)];
+}
+/** FS02's shares in the demo: the hand-made ones plus every active share a demo migration created. */
+function mockFs02Shares(all: Migration[]): { name: string; path: string }[] {
+  const made = all.filter((x) => x.shareAction && !x.shareAction.removedAt).map((x) => ({ name: x.shareAction!.shareName, path: x.shareAction!.path }));
+  return [{ name: "Finance", path: "D:\\Shares\\Finance" }, { name: "Data", path: "E:\\Data" }, ...made];
+}
+
+function mockNamespace(sourceShare: string, targetPath: string, namespacePath: string, all: Migration[] = [], shareName: string | null = null): NamespaceReport {
+  const me = NS_ME;
   const old = (sourceShare.replace(/^\\+/, "").split("\\")[0] || "fs01").toUpperCase();
   const ns = namespacePath.trim().replace(/\\+$/, "");
   const parts = ns.replace(/^\\+/, "").split("\\").filter(Boolean);
   const folder = parts[parts.length - 1] ?? "Projects";
-  const target = targetPath.trim().replace(/\\+$/, "");
+  const shares = mockFs02Shares(all);
+  const planned = shareName
+    ? (() => {
+        const s = shares.find((x) => x.name.toLowerCase() === shareName.toLowerCase());
+        return { name: shareName, path: s?.path ?? null, error: s ? null : `No share ${shareName} on ${me}: No MSFT_SMBShare objects found with property 'Name' equal to '${shareName}'.` };
+      })()
+    : null;
   const base: NamespaceReport = {
-    computer: me, namespacePath: ns, oldServer: old, targetPath: targetPath.trim(), folderState: "Online", targets: [],
+    computer: me, computerFqdn: "fs02.corp.local", namespacePath: ns, oldServer: old, targetPath: targetPath.trim(), folderState: "Online", targets: [], plannedShare: planned,
     onNewTarget: false, newTargetReasons: [], oldTargetRemoved: false, oldTargetReasons: [], checkedAt: new Date().toISOString(),
   };
   const fatal = (code: "moduleMissing" | "notAFolder", message: string): NamespaceReport => ({
@@ -1019,26 +1159,134 @@ function mockNamespace(sourceShare: string, targetPath: string, namespacePath: s
     return fatal("moduleMissing", "The DFS Namespaces PowerShell module is not installed on this server. Install RSAT-DFS-Mgmt-Con (see the Prerequisites card).");
   }
   if (parts.length < 3) return fatal("notAFolder", `${ns} is a namespace root, not a folder. Set the migration's namespace path to the folder that points at the share.`);
-  const t = (host: string, role: NamespaceTarget["role"], online: boolean, extra: Partial<NamespaceTarget> = {}): NamespaceTarget => ({
-    targetPath: `\\\\${host}\\${folder}`, state: online ? "Online" : "Offline", priorityClass: "SiteCostNormal", priorityRank: 0, host, role, online, ...extra,
+  const st = nsLoad();
+  const key = ns.toLowerCase();
+  st[key] ??= nsSeed(old, folder, targetPath.trim().replace(/\\+$/, ""));
+  if (parts[0].toLowerCase().startsWith("busy")) {
+    const b = st[key].find((t) => short(uncHost(t.targetPath)) === "branch01");
+    if (b) b.state = b.state === "Online" ? "Offline" : "Online";
+  }
+  nsSave(st);
+  const targets: NamespaceTarget[] = st[key].map((raw) => {
+    const host = uncHost(raw.targetPath);
+    const role: NamespaceTarget["role"] = short(host) === short(me) ? "this" : short(host) === short(old) ? "old" : "other";
+    let sharePath: string | null = null;
+    let shareError: string | null = null;
+    if (role === "this") {
+      const name = raw.targetPath.replace(/^\\+/, "").split("\\")[1] ?? "";
+      sharePath = raw.sharePath ?? shares.find((s) => s.name.toLowerCase() === name.toLowerCase())?.path ?? null;
+      if (!sharePath) shareError = `No share ${name} on ${me}: No MSFT_SMBShare objects found`;
+    }
+    return { ...raw, sharePath, shareError, host, role, online: raw.state === "Online", localPath: sharePath };
   });
-  const oldOnline = [`The old server's target \\\\${old}\\${folder} is still Online.`];
-  if (old.toLowerCase().startsWith("fs01")) {
-    return {
-      ...base,
-      targets: [t(old, "old", false), t(me, "this", true, { sharePath: target, localPath: target }), t("BRANCH01", "other", true, { priorityClass: "GlobalLow" })],
-      onNewTarget: true, oldTargetRemoved: true,
-    };
+  const mine = targets.filter((t) => t.role === "this");
+  const problem = (t: NamespaceTarget) =>
+    !t.online ? `The target ${t.targetPath} is ${t.state}, not Online.` : t.shareError ? t.shareError : nsNorm(t.localPath) !== nsNorm(targetPath) ? `The target ${t.targetPath} points at ${t.localPath}, not the migration's target folder ${targetPath.trim()}.` : null;
+  const problems = mine.map(problem).filter((x): x is string => !!x);
+  const newTargetReasons = mine.length === 0 ? [`${ns} has no target on ${me}.`] : problems.length === mine.length ? problems : [];
+  const oldTargetReasons = targets.filter((t) => t.role === "old" && t.online).map((t) => `The old server's target ${t.targetPath} is still Online.`);
+  return { ...base, targets, onNewTarget: newTargetReasons.length === 0, newTargetReasons, oldTargetRemoved: oldTargetReasons.length === 0, oldTargetReasons };
+}
+
+/** Same as dfsn/switch.rs `planned_share_name`. */
+function mockPlannedShareName(m: Migration): string | null {
+  if (m.shareAction && !m.shareAction.removedAt) return m.shareAction.shareName;
+  const p = m.sharePlan;
+  return p && p.shareReady && nsNorm(p.targetPath) === nsNorm(m.targetPath) ? p.shareName : null;
+}
+
+/** Same rules and messages as dfsn/switch.rs `dfsr_gate`. */
+function mockDfsrGate(h: DfsrReport | null | undefined): string | null {
+  if (!h) return "DFS Replication has not been checked yet.";
+  if (!h.healthy) return "The last DFS Replication check is not Healthy.";
+  const t = Date.parse(h.checkedAt);
+  if (Number.isNaN(t)) return "The time of the last DFS Replication check is unknown.";
+  const hours = (Date.now() - t) / 3_600_000;
+  if (hours > 24) return `The last DFS Replication check is ${Math.floor(hours)} hours old (limit 24).`;
+  if (hours < -5 / 60) return "The last DFS Replication check is dated in the future.";
+  return null;
+}
+
+/** Demo of dfsn/switch.rs `build_plan` (same blockers and messages, simplified validation). */
+function mockNamespacePlan(m: Migration, r: NamespaceReport, requested: string | null): NamespacePlan {
+  const me = r.computer;
+  const ns = r.namespacePath;
+  const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
+  const setState = (tp: string, s: string) => `Set-DfsnFolderTarget -Path ${q(ns)} -TargetPath ${q(tp)} -State ${s}`;
+  const share = mockPlannedShareName(m);
+  const gate = mockDfsrGate(m.dfsrHealth);
+  const fatal = r.error ? `The namespace could not be read: ${r.error.message}` : null;
+  const notes: string[] = [];
+  const oldFqdn = r.targets.some((t) => t.role === "old" && t.host.includes("."));
+  const suggested = share ? `\\\\${oldFqdn && r.computerFqdn ? r.computerFqdn : me}\\${share}` : "";
+  const newTargetPath = requested?.trim() || suggested;
+  const newTargetState = gate ? "Offline" : "Online";
+  const add: string[] = [];
+  if (fatal) add.push(fatal);
+  else if (!share) add.push("Create the share on this server first (Share on this server), then preview again.");
+  else {
+    const s = r.plannedShare;
+    if (!s || s.name.toLowerCase() !== share.toLowerCase()) add.push(`The share ${share} on ${me} was not checked. Preview again.`);
+    else if (s.error) add.push(s.error);
+    else if (nsNorm(s.path) !== nsNorm(r.targetPath)) add.push(`The share ${share} on ${me} points at ${s.path}, not the target folder ${r.targetPath.trim()}.`);
+    const p = newTargetPath.replace(/^\\+/, "").split("\\");
+    if (!/^\\\\[^\\]+\\[^\\]+$/.test(newTargetPath)) add.push("The new target must be the share itself, like \\\\server\\share, without a subfolder or trailing backslash.");
+    else if (short(p[0]) !== short(me)) add.push(`The new target must be on this server (${me}), not ${p[0]}.`);
+    else if (p[1].toLowerCase() !== share.toLowerCase()) add.push(`The new target must use the share ${share}.`);
+    const dup = r.targets.find((t) => t.role === "this" && t.targetPath.replace(/^\\+/, "").split("\\").length === 2 && t.targetPath.split("\\").pop()!.toLowerCase() === share.toLowerCase());
+    if (dup) add.push(`${dup.targetPath} is already a target of this folder (${dup.state || "unknown state"}).`);
   }
-  if (folder.toLowerCase() === "finance") {
-    const wrong = `E:\\Old\\${folder}`;
-    return {
-      ...base, targets: [t(old, "old", true), t(me, "this", true, { sharePath: wrong, localPath: wrong })],
-      newTargetReasons: [`The target \\\\${me}\\${folder} points at ${wrong}, not the migration's target folder ${targetPath.trim()}.`],
-      oldTargetReasons: oldOnline,
-    };
+  const offlineMine = r.targets.filter((t) => t.role === "this" && !t.online);
+  const good = offlineMine.find((t) => !t.shareError && nsNorm(t.localPath) === nsNorm(r.targetPath));
+  const onlineTarget = (good ?? offlineMine[0])?.targetPath ?? null;
+  const online: string[] = [];
+  if (fatal) online.push(fatal);
+  else if (!offlineMine.length) online.push("There is no Offline target on this server to bring online.");
+  else {
+    if (r.onNewTarget) online.push("A target on this server is already Online on the target folder.");
+    if (!good) {
+      const t = offlineMine[0];
+      online.push(t.shareError ?? `The target ${t.targetPath} points at ${t.localPath}, not the target folder ${r.targetPath.trim()}.`);
+    }
+    if (gate) online.push(`Bringing it online needs a Healthy DFS Replication check from the last 24 hours. ${gate} Check DFS Replication again.`);
   }
-  return { ...base, targets: [t(old, "old", true)], newTargetReasons: [`${ns} has no target on ${me}.`], oldTargetReasons: oldOnline };
+  const oldOnline = r.targets.filter((t) => t.role === "old" && t.online).map((t) => t.targetPath);
+  const off: string[] = [];
+  if (fatal) off.push(fatal);
+  else if (!oldOnline.length) off.push("The old server has no Online target: nothing to take offline.");
+  else if (!r.onNewTarget) off.push(`Take the old target offline only once the new target is Online and points at the target folder. ${r.newTargetReasons[0] ?? ""}`.trim());
+  for (const t of r.targets.filter((t) => t.role === "old")) {
+    if ((t.priorityClass && t.priorityClass !== "SiteCostNormal") || (t.priorityRank ?? 0) !== 0) {
+      notes.push(`The old target ${t.targetPath} uses referral priority ${t.priorityClass} (rank ${t.priorityRank ?? 0}). The new target gets the default (SiteCostNormal); Syncdeck never changes referral priority.`);
+    }
+  }
+  const fingerprint = String(hashStr(JSON.stringify([ns.toLowerCase(), share, r.plannedShare?.path, newTargetPath.toLowerCase(), newTargetState, r.targets.map((t) => [t.targetPath.toLowerCase(), t.state, t.localPath])])));
+  return {
+    computer: me, namespacePath: ns, oldServer: r.oldServer, targetPath: r.targetPath, shareName: share, reportCheckedAt: r.checkedAt,
+    suggestedTargetPath: suggested, newTargetPath, newTargetState,
+    newTargetStateReason: gate ? `Added Offline: ${gate} Bring it online once a DFS Replication check is Healthy.` : "The last DFS Replication check is Healthy and less than 24 hours old.",
+    canAdd: !add.length, addBlockers: add, addCommand: `New-DfsnFolderTarget -Path ${q(ns)} -TargetPath ${q(newTargetPath)} -State ${newTargetState}`,
+    onlineTarget, canBringOnline: !online.length, onlineBlockers: online, onlineCommand: onlineTarget ? setState(onlineTarget, "Online") : "",
+    oldOnlineTargets: oldOnline, canTakeOldOffline: !off.length, offlineBlockers: off, offlineCommands: oldOnline.map((t) => setState(t, "Offline")),
+    notes, fingerprint, checkedAt: new Date().toISOString(),
+  };
+}
+
+/** Runs the demo check + plan for `m` and stores both. */
+function mockNsRefresh(list: Migration[], m: Migration, requested: string | null): Migration {
+  if (!m.namespacePath?.trim()) throw new Error("Set the DFS namespace folder on this migration first");
+  const report = mockNamespace(m.sourceShare, m.targetPath, m.namespacePath, list, mockPlannedShareName(m));
+  return migPut(list, { ...m, namespaceReport: report, namespacePlan: mockNamespacePlan(m, report, requested), updatedAt: new Date().toISOString() });
+}
+
+/** Demo of dfsn_apply.ps1: changes the stored demo namespace. */
+function mockNsApply(ns: string, f: (targets: MockNsTarget[]) => void) {
+  if (ns.replace(/^\\+/, "").toLowerCase().startsWith("denied")) {
+    throw new Error(`Access denied: CORP\\helpdesk cannot change the namespace ${ns}. Run Syncdeck as an account with rights on the namespace (Domain Admins, or delegated management of this namespace). Nothing was changed.`);
+  }
+  const st = nsLoad();
+  f((st[ns.toLowerCase()] ??= []));
+  nsSave(st);
 }
 
 /**
@@ -1276,7 +1524,7 @@ function migPut(list: Migration[], next: Migration): Migration {
   return next;
 }
 
-const MIG_KEY = "syncdeck.mock.migrations.v6";
+const MIG_KEY = "syncdeck.mock.migrations.v7";
 function migLoad(): Migration[] {
   try {
     const raw = localStorage.getItem(MIG_KEY);
@@ -1311,6 +1559,19 @@ function migLoad(): Migration[] {
       dfsrHealth: mockDfsr("\\\\fs03\\Finance", "D:\\Shares\\Finance"),
       // Checked before slice 6: drive maps only, so "No redirects/shortcuts" asks to check again.
       gpoDriveReport: legacyGpoReport(mockGpoDrives("\\\\fs03\\Finance", "\\\\corp.local\\files\\Finance")),
+      createdAt: now,
+      updatedAt: now,
+    },
+    {
+      // Slice 8 demo: before cutover, old targets by short and DNS name, no share on FS02 yet,
+      // DFSR not checked (so a new target is added Offline until DFSR is checked).
+      id: "mig_demo_eng",
+      name: "Engineering (FS01 → FS02)",
+      sourceShare: "\\\\fs01\\Engineering",
+      targetPath: "D:\\Shares\\Engineering",
+      namespacePath: "\\\\corp.local\\files\\Engineering",
+      seedJobId: null,
+      checklist: { dfsrHealthyOverride: null, shareCreatedOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null, noOldGpoPathsOverride: null },
       createdAt: now,
       updatedAt: now,
     },

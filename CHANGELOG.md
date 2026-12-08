@@ -6,6 +6,8 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-08
+
 ### Added
 - **Network credentials** (Settings). Save a username and password for a `\\server\share` that
   your Windows sign-in can't open: another domain, a workgroup server, a NAS. Syncdeck connects
@@ -97,7 +99,8 @@ All notable changes to Syncdeck are recorded here. The format follows
 - Robocopy "Modified" files (change time only) are classified and explained, and the job editor
   warns that copying permissions from a NAS re-copies every file.
 
-[Unreleased]: https://github.com/Hrubak/syncdeck/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Hrubak/syncdeck/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Hrubak/syncdeck/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Hrubak/syncdeck/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/Hrubak/syncdeck/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/Hrubak/syncdeck/releases/tag/v0.2.0

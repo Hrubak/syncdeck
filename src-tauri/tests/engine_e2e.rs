@@ -39,7 +39,7 @@ fn job(threads: u32) -> Job {
         destination: r"C:\SyncTest\dst\".into(),
         mode: SyncMode::Mirror,
         filters: Filters { include_masks: vec![], exclude_files: vec!["*.dwl2".into()], exclude_dirs: vec![], exclude_hidden: false, exclude_system: false, exclude_system_folders: true },
-        options: Options { copy_attributes: true, copy_security: false, backup_mode: false, retries: 1, wait_seconds: 1, threads, log_level: LogLevel::Files, verify_after_copy: false },
+        options: Options { copy_attributes: true, copy_security: false, backup_mode: false, retries: 1, wait_seconds: 1, threads, log_level: LogLevel::Files, verify_after_copy: false, sp_backup_read: false },
         schedule: Schedule { kind: ScheduleKind::None, interval_minutes: 60, daily_time: "22:00".into(), days: vec![], enabled: false },
         sharepoint: None,
     };

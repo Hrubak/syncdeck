@@ -21,6 +21,25 @@ See [Network credentials → Errors](smb-credentials.md#errors). The most common
 you already have a session to that server under different credentials. Run `net use`, delete
 the session for that server (`net use \\server\share /delete`), and retry.
 
+## Access is denied (os error 5) reading the source
+
+A SharePoint job reports **Access is denied (os error 5)** for folders or files whose NTFS
+permissions deny the account Syncdeck runs as, even an elevated Domain Admin (HR or payroll
+folders often deny everyone but a few people). Don't change the permissions on the source;
+turn on **Backup mode: read folders this account is denied** in the job's Copy options instead:
+- Syncdeck then reads like `robocopy /B`: it enables the *Back up files and directories*
+  privilege (SeBackupPrivilege) for the run and opens folders and files with backup semantics.
+  It only reads: no permissions, owners or files on the source change.
+- Run Syncdeck **as administrator** (right-click → Run as administrator) with an account that
+  has *Back up files and directories* (Administrators and Backup Operators have it by default).
+  Without it the run stops at the start with "Backup mode needs Syncdeck run as administrator…"
+  and nothing is uploaded.
+- For a UNC source the right must apply on the file server as well. Running Syncdeck on the
+  file server itself, against the local path, is the reliable setup.
+- **Restricted files lose their NTFS restrictions in SharePoint.** Uploaded files take the
+  library's (or target folder's) permissions. Check who can open the target folder before the
+  first run, or upload restricted folders to a library with matching permissions.
+
 ## Access denied (403)
 
 The account (or the app, for app-only) cannot write to the library. Check that:

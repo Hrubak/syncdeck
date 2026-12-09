@@ -6,6 +6,16 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Backup mode for SharePoint jobs** (per job, off by default; Copy options). Reads the source
+  the way `robocopy /B` does: the run enables the *Back up files and directories* privilege and
+  lists folders and opens files with backup semantics, so folders whose NTFS permissions deny
+  even an administrator (HR records and the like) upload instead of failing with "Access is
+  denied (os error 5)". Read-only: no permissions or owners change on the source. Needs
+  Syncdeck run as administrator by an account with that right; otherwise the run stops before
+  it starts. Restricted files then take the SharePoint library's permissions. Separate from the
+  robocopy jobs' backup mode (`/ZB`), which is unchanged.
+
 ## [0.6.0] - 2026-12-09
 
 ### Added

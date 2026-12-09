@@ -39,6 +39,7 @@ pub fn seed_job_draft(m: &MigrationDraft) -> JobDraft {
             threads: 64,
             log_level: LogLevel::Files,
             verify_after_copy: false,
+            sp_backup_read: false,
         },
         schedule: Schedule { kind: ScheduleKind::None, interval_minutes: 60, daily_time: "22:00".into(), days: vec![], enabled: false },
         sharepoint: None,

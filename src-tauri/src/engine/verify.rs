@@ -91,8 +91,12 @@ pub struct Ctx<'a> {
 
 impl Ctx<'_> {
     /// Streams a file through `f` in 1 MiB blocks. Stops with `Interrupted` when cancelled.
-    pub fn read_file(&self, path: &Path, mut f: impl FnMut(&[u8])) -> io::Result<()> {
-        let mut file = File::open(path)?;
+    pub fn read_file(&self, path: &Path, f: impl FnMut(&[u8])) -> io::Result<()> {
+        self.read_from(File::open(path)?, f)
+    }
+
+    /// Like `read_file`, for a file the caller opened (e.g. with backup semantics).
+    pub fn read_from(&self, mut file: File, mut f: impl FnMut(&[u8])) -> io::Result<()> {
         let mut buf = vec![0u8; BUF];
         loop {
             if self.cancel.load(Ordering::Relaxed) {

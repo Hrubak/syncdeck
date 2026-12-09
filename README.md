@@ -37,6 +37,7 @@ A Windows desktop console for large file migrations and recurring syncs: multi-t
   - sign in as a user (browser) or app-only (client secret); tokens and secrets stay in Windows Credential Manager
   - up to 8 parallel uploads in resumable 10 MiB chunks, automatic waits when SharePoint throttles, modified and created dates preserved
   - Office files that SharePoint rewrites after upload are not re-uploaded on every run
+  - optional **backup mode** (like `robocopy /B`, read-only) for folders whose NTFS permissions deny the account; needs Syncdeck run as administrator, and uploaded files take the library's permissions. See [Troubleshooting](docs/troubleshooting.md#access-is-denied-os-error-5-reading-the-source)
   - see [SharePoint setup](docs/sharepoint-setup.md)
 - **Background mode.** Closing the window keeps Syncdeck in the system tray, so scheduled jobs keep running. The tray menu has Open, Pause schedules and Exit. Starting Syncdeck again brings the running copy forward instead of starting a second scheduler.
 - **Light and dark themes**, following the system setting by default.

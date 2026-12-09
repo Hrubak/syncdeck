@@ -318,7 +318,7 @@ impl SharePointEngine {
                 sink.emit(EngineEvent::DirScanned { path: local_path(rel), files: files.len() as u64 });
             }
         };
-        let finished = local::scan(src, &m, &cancel, &mut on);
+        let finished = local::scan(src, &m, job.options.sp_backup_read, &cancel, &mut on);
         if !finished {
             return Ok(None);
         }
@@ -370,6 +370,14 @@ impl SharePointEngine {
         g.cancel = Some(req.cancel.clone());
         log.line(&format!("Syncdeck SharePoint engine · {}", self.command_line(job, req.kind)));
         log.line(&format!("Started {}", Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)));
+        // Backup mode: hold SeBackupPrivilege for the whole run, or stop before any work.
+        let _backup = if job.options.sp_backup_read {
+            let g = local::BackupPrivilege::acquire()?;
+            log.line("Backup mode: reading the source with SeBackupPrivilege (read-only, ACLs unchanged)");
+            Some(g)
+        } else {
+            None
+        };
 
         // 1. library delta
         let t0 = Instant::now();
@@ -505,6 +513,7 @@ impl SharePointEngine {
         let (tx, rx) = mpsc::channel::<(EngineEvent, Option<String>)>();
         let src_root = clean_root(&req.job.source);
         let verbose_log = req.job.options.log_level != crate::model::LogLevel::Summary;
+        let backup = req.job.options.sp_backup_read;
         let mut handles = Vec::new();
         for _ in 0..workers.min(tasks.len().max(1)) {
             let q = queue.clone();
@@ -523,7 +532,7 @@ impl SharePointEngine {
                 let Some(task) = q.lock().pop_front() else { break };
                 let lp = format!("{src}\\{}", task.rel.replace('/', "\\"));
                 let _ = tx.send((EngineEvent::FileStarted { path: lp.clone(), size: task.size, cls: task.cls }, None));
-                match upload_one(&g, &st, &t, &target, &src, &task, &lp, &tx) {
+                match upload_one(&g, &st, &t, &target, &src, &task, &lp, backup, &tx) {
                     Ok(up) => {
                         done.lock().push(Target { path: lp.clone(), size: task.size, data: up });
                         let _ = tx.send((EngineEvent::FileCompleted { path: lp.clone(), size: task.size }, Some(format!("Uploaded: {}", task.rel))));
@@ -599,7 +608,7 @@ impl Read for ProgressReader {
 }
 
 #[allow(clippy::too_many_arguments)]
-fn upload_one(g: &Graph, st: &SpState, t: &SpTarget, target_id: &str, src: &str, task: &Task, lp: &str, tx: &mpsc::Sender<(EngineEvent, Option<String>)>) -> GResult<Uploaded> {
+fn upload_one(g: &Graph, st: &SpState, t: &SpTarget, target_id: &str, src: &str, task: &Task, lp: &str, backup: bool, tx: &mpsc::Sender<(EngineEvent, Option<String>)>) -> GResult<Uploaded> {
     let io = |e: std::io::Error| GraphError::new("io", format!("Reading the local file failed: {e}"));
     let full = Path::new(src).join(task.rel.replace('/', "\\"));
     let md = std::fs::metadata(&full).map_err(io)?;
@@ -612,7 +621,7 @@ fn upload_one(g: &Graph, st: &SpState, t: &SpTarget, target_id: &str, src: &str,
     let item: Value = if size == 0 {
         g.put_small(drive, target_id, &task.rel, Vec::new())?
     } else {
-        let mut f = File::open(&full).map_err(io)?;
+        let mut f = local::open_source(&full, backup).map_err(io)?;
         // Resume an earlier session for the same file content, if still open.
         let mut session: Option<(String, u64)> = None;
         if let Ok(Some(s)) = st.session(drive, &key) {
@@ -687,12 +696,14 @@ fn upload_one(g: &Graph, st: &SpState, t: &SpTarget, target_id: &str, src: &str,
     }
     let id = item["id"].as_str().unwrap_or_default().to_string();
     let _ = st.set_upload(drive, &key, &UploadRecord { item_id: id.clone(), local_size: size, local_mtime: mtime, etag: item["eTag"].as_str().unwrap_or_default().into() });
-    Ok(Uploaded { local: full, item_id: id, remote_hash: quick_xor_of(&item) })
+    Ok(Uploaded { local: full, backup, item_id: id, remote_hash: quick_xor_of(&item) })
 }
 
 /// What verification needs from one upload.
 struct Uploaded {
     local: PathBuf,
+    /// Read the local file with backup semantics (job option `spBackupRead`).
+    backup: bool,
     item_id: String,
     /// `file.hashes.quickXorHash` from the final upload (or PATCH) response, if SharePoint had it.
     remote_hash: Option<String>,
@@ -708,7 +719,7 @@ fn verify_uploads(g: &Graph, drive: &str, items: &[Target<Uploaded>], threads: u
     verify::run("quickXorHash", items, 1, threads, sink, &req.cancel, |t, ctx| {
         let up = &t.data;
         let mut h = quickxor::QuickXor::new();
-        if let Err(e) = ctx.read_file(&up.local, |b| h.update(b)) {
+        if let Err(e) = local::open_source(&up.local, up.backup).and_then(|f| ctx.read_from(f, |b| h.update(b))) {
             return Verdict::skipped(format!("Local file can't be read now: {e}"));
         }
         if h.length() != t.size {
@@ -785,6 +796,9 @@ pub fn describe(job: &JobDraft, kind: RunKind) -> String {
         a.push(format!("/PARALLEL:{}", job.options.threads.clamp(1, 8)));
     }
     a.push(format!("/R:{}", job.options.retries.min(10)));
+    if job.options.sp_backup_read {
+        a.push("/B".into());
+    }
     a.join(" ")
 }
 

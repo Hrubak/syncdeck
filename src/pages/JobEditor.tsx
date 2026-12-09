@@ -221,7 +221,23 @@ export default function JobEditor() {
             {sp && (
               <div className="flex gap-2.5 rounded-md border border-line bg-surface-2 p-3 text-[12.5px] text-fg-2">
                 <Info size={15} className="shrink-0 mt-px" />
-                <div>Uploads keep each file's modified and created dates. NTFS permissions, attributes and backup mode do not apply to SharePoint; files take the library's permissions.</div>
+                <div>Uploads keep each file's modified and created dates. NTFS permissions and attributes do not apply to SharePoint; files take the library's permissions.</div>
+              </div>
+            )}
+            {sp && (
+              <Toggle
+                checked={!!draft.options.spBackupRead}
+                onChange={(v) => setO("spBackupRead", v)}
+                label="Backup mode: read folders this account is denied"
+                hint="Reads the source with the backup privilege, like robocopy /B. Read-only: no permissions or owners change on the source."
+              />
+            )}
+            {sp && draft.options.spBackupRead && (
+              <div className="flex gap-2.5 rounded-md border border-line bg-surface-2 p-3 text-[12.5px] text-fg-2 animate-in">
+                <ShieldAlert size={15} className="shrink-0 mt-px text-warn" />
+                <div>
+                  Needs Syncdeck run as administrator by an account with the <b>Back up files and directories</b> right; otherwise the run stops before uploading anything. Restricted files (HR, payroll…) then land in SharePoint with the <b>library's</b> permissions, not their NTFS ones: check who can open the target folder first.
+                </div>
               </div>
             )}
             {!sp && (

@@ -110,6 +110,11 @@ pub struct Options {
     /// SharePoint: QuickXorHash against the value Graph stores). Off by default.
     #[serde(default)]
     pub verify_after_copy: bool,
+    /// SharePoint jobs only: read the source with SeBackupPrivilege and backup semantics, so
+    /// files and folders whose ACLs deny this account can still be read. Read-only; nothing on
+    /// the source changes. Separate from `backup_mode` (robocopy /ZB). Off by default.
+    #[serde(default)]
+    pub sp_backup_read: bool,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

@@ -45,6 +45,8 @@ export interface Options {
   logLevel: LogLevel;
   /** Hash each copied file on both sides after the copy (robocopy: xxh3-128; SharePoint: quickXorHash). */
   verifyAfterCopy: boolean;
+  /** SharePoint jobs only: read the source with the backup privilege (like robocopy /B), read-only. Separate from backupMode. */
+  spBackupRead?: boolean;
 }
 
 export type ScheduleKind = "none" | "interval" | "daily";
@@ -310,6 +312,7 @@ export const defaultDraft = (): JobDraft => ({
     threads: 16,
     logLevel: "files",
     verifyAfterCopy: false,
+    spBackupRead: false,
   },
   schedule: { kind: "none", intervalMinutes: 60, dailyTime: "22:00", days: [], enabled: false },
   sharepoint: null,

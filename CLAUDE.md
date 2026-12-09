@@ -6,6 +6,7 @@ Windows desktop sync console. Tauri 2 (Rust) + React/TypeScript (Vite, Tailwind 
 - `src/` UI. Pages talk only to `api/backend.ts`; `api/tauri.ts` = Rust, `api/mock.ts` = in-browser demo (used by `npm run dev`).
 - `src-tauri/src/engine/` `SyncEngine` trait; `router.rs` picks per job: robocopy (local/UNC, default) or `sharepoint/` (Graph upload).
 - `src-tauri/src/runs.rs` orchestration/progress; `store.rs` jobs+runs+settings DB; `sp_commands.rs` SharePoint Tauri commands.
+- `engine/sharepoint/local.rs` scan + backup mode (job option `spBackupRead`, separate from robocopy `backupMode`): ref-counted `BackupPrivilege` (SeBackupPrivilege), `open_source` / backup listing with FILE_FLAG_BACKUP_SEMANTICS; read-only. Every SharePoint source read goes through it.
 - `engine/verify.rs` post-copy verification (both engines call `verify::run`; events `VerifyStarted/VerifyProgress/Verified`, class `Mismatch`=9); `engine/sharepoint/quickxor.rs` QuickXorHash.
 - `src-tauri/src/smb.rs` saved SMB credentials: ref-counted WNet connections (no drive letter) acquired in `runs.rs::execute_phases` and `validate_path`; never closes a share that was already reachable. Commands in `smb_commands.rs`; list in settings key `smb`, passwords in credman `Syncdeck/SMB/<id>/password`.
 - `src-tauri/src/tray.rs` tray menu, close-to-tray (setting `runInBackground`), pause (in-memory `AppState.paused`, event `schedules-paused`), exit. Single-instance plugin is registered first.

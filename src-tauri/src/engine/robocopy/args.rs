@@ -115,7 +115,7 @@ pub(crate) mod tests {
                 exclude_system: false,
                 exclude_system_folders: true,
             },
-            options: Options { copy_attributes: true, copy_security: false, backup_mode: true, retries: 2, wait_seconds: 5, threads: 16, log_level: LogLevel::Files, verify_after_copy: false },
+            options: Options { copy_attributes: true, copy_security: false, backup_mode: true, retries: 2, wait_seconds: 5, threads: 16, log_level: LogLevel::Files, verify_after_copy: false, sp_backup_read: false },
             schedule: Schedule { kind: ScheduleKind::None, interval_minutes: 60, daily_time: "22:00".into(), days: vec![], enabled: false },
             sharepoint: None,
         }

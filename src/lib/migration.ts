@@ -24,7 +24,7 @@ export function seedJobDraft(m: MigrationDraft): JobDraft {
     destination: m.targetPath.trim(),
     mode: "copy",
     filters: { includeMasks: [], excludeFiles: [], excludeDirs: ["DfsrPrivate"], excludeHidden: false, excludeSystem: false, excludeSystemFolders: false },
-    options: { copyAttributes: true, copySecurity: true, backupMode: true, retries: 6, waitSeconds: 5, threads: 64, logLevel: "files", verifyAfterCopy: false },
+    options: { copyAttributes: true, copySecurity: true, backupMode: true, retries: 6, waitSeconds: 5, threads: 64, logLevel: "files", verifyAfterCopy: false, spBackupRead: false },
     schedule: { ...d.schedule, kind: "none", enabled: false },
     sharepoint: null,
   };

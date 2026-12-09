@@ -236,6 +236,8 @@ impl SharePointEngine {
         let mut local_dirs: HashSet<String> = HashSet::new();
         let mut local_files: HashSet<String> = HashSet::new();
         let mut scan_errors = Vec::new();
+        // Folders SharePoint will refuse; their subfolders are skipped without another message.
+        let mut bad_dirs: Vec<String> = Vec::new();
         let local_path = |rel: &str| if rel.is_empty() { format!("{src_root}\\") } else { format!("{src_root}\\{}", rel.replace('/', "\\")) };
 
         // The run manager's sinks share `req.cancel`, so polling it alone is enough here.
@@ -254,8 +256,16 @@ impl SharePointEngine {
                         Some((_, r)) if r.folder => {}
                         Some(_) => sink.emit(EngineEvent::Failed { path: local_path(rel), size: 0, cls: None, code: 183, message: "A file with this folder's name exists in SharePoint".into() }),
                         None => {
-                            plan.new_dirs.push(rel.to_string());
-                            sink.emit(EngineEvent::Item { cls: ActionClass::NewDir, path: local_path(rel) + "\\", size: 0 });
+                            let lower = rel.to_lowercase();
+                            if bad_dirs.iter().any(|b| lower.starts_with(&format!("{b}/"))) {
+                                // parent already reported
+                            } else if let Some(msg) = names::check_path(&base, rel, None) {
+                                bad_dirs.push(lower);
+                                sink.emit(EngineEvent::Failed { path: local_path(rel) + "\\", size: 0, cls: Some(ActionClass::NewDir), code: 123, message: msg });
+                            } else {
+                                plan.new_dirs.push(rel.to_string());
+                                sink.emit(EngineEvent::Item { cls: ActionClass::NewDir, path: local_path(rel) + "\\", size: 0 });
+                            }
                         }
                     }
                 }

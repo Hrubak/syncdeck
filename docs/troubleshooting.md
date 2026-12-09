@@ -34,6 +34,9 @@ The preview lists these as **Failed** with the reason; they are skipped when the
 - the characters `" * : < > ? | #`
 - reserved names: `CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9` (with any extension),
   `.lock`, `desktop.ini`, and any name containing `_vti_`
+- folders named `Forms` (any case, at any depth): SharePoint keeps that name for the library's
+  list forms (`Name is reserved for list forms folder`). The folder and everything in it are
+  skipped; rename it at the source, e.g. to `Forms (old)`
 - file names starting with `~$` (Office owner files; the default filters exclude them already)
 - leading or trailing spaces, and trailing dots
 - a decoded path over 400 characters, counted from the site path, e.g.

@@ -100,6 +100,11 @@ All notable changes to Syncdeck are recorded here. The format follows
     seven steps; existing migrations show the new step as not done until you preview the share.
   - See [File server migrations](docs/migration.md).
 
+### Fixed
+- SharePoint: the preview now flags folders named `Forms`, which SharePoint refuses, and any
+  folder with a name or path SharePoint rejects. They are listed as **Failed** before the run
+  instead of failing with `400 invalidRequest` while folders are created.
+
 ## [0.5.0] - 2026-12-08
 
 ### Added

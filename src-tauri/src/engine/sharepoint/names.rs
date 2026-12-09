@@ -24,6 +24,9 @@ pub fn check_segment(name: &str, is_file: bool) -> Option<String> {
     if reserved(name) {
         return Some(format!("Reserved name in SharePoint: {name}"));
     }
+    if !is_file && name.eq_ignore_ascii_case("forms") {
+        return Some(format!("SharePoint reserves the folder name '{name}' for list forms; rename it"));
+    }
     if is_file && name.starts_with("~$") {
         return Some(format!("Names starting with ~$ are blocked by SharePoint: {name}"));
     }
@@ -71,5 +74,9 @@ mod tests {
         assert_eq!(check_path("/sites/a/Docs", "Projekt Čech/plán (v2).docx", Some(1)), None);
         assert_eq!(check_path("/sites/a/Docs", "CONTRACTS/compiler.txt", Some(1)), None);
         assert_eq!(check_path("/sites/a/Docs", "~$dir/x.txt", Some(1)), None);
+        assert!(check_path("/sites/a/Docs", "Kate/Forms", None).unwrap().contains("forms"));
+        assert!(check_path("/sites/a/Docs", "FORMS/a.pdf", Some(1)).is_some());
+        assert_eq!(check_path("/sites/a/Docs", "x/Forms", Some(1)), None);
+        assert_eq!(check_path("/sites/a/Docs", "Forms2/a.pdf", Some(1)), None);
     }
 }

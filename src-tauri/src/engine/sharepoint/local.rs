@@ -444,7 +444,8 @@ mod tests {
 
     /// With the privilege, a folder and file whose ACLs deny this account are still read.
     /// Skips itself when not elevated (the privilege can't be enabled). The deny entries go
-    /// on a temp folder this test creates and are removed again.
+    /// on a temp folder this test creates and are removed again, also when an assert fails.
+    /// They deny only read-data/list (RD), not READ_CONTROL, so icacls can still undo them.
     #[cfg(windows)]
     #[test]
     fn backup_mode_reads_denied_folder() {
@@ -461,10 +462,25 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         let file = dir.join("secret.txt");
         std::fs::write(&file, "payroll").unwrap();
-        let icacls = |args: &[&str]| assert!(std::process::Command::new("icacls").args(args).output().unwrap().status.success(), "icacls {args:?}");
+        let icacls = |args: &[&str]| {
+            let o = std::process::Command::new("icacls").args(args).output().unwrap();
+            assert!(o.status.success(), "icacls {args:?}: {}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+        };
         let (d, f) = (dir.to_string_lossy().into_owned(), file.to_string_lossy().into_owned());
-        icacls(&[&f, "/deny", "*S-1-1-0:(R)"]);
+        /// Removes the Everyone deny entries when dropped (file first, then folder).
+        struct Undo(Vec<String>);
+        impl Drop for Undo {
+            fn drop(&mut self) {
+                for p in self.0.iter().rev() {
+                    let _ = std::process::Command::new("icacls").args([p.as_str(), "/remove:d", "*S-1-1-0"]).output();
+                }
+            }
+        }
+        let mut undo = Undo(Vec::new());
+        undo.0.push(d.clone());
         icacls(&[&d, "/deny", "*S-1-1-0:(RD)"]);
+        undo.0.push(f.clone());
+        icacls(&[&f, "/deny", "*S-1-1-0:(RD)"]);
         let normal_list = std::fs::read_dir(&dir).map(|r| r.count());
         let normal_open = File::open(&file).map(|_| ());
         let mut seen = Vec::new();
@@ -476,8 +492,7 @@ mod tests {
         });
         let mut content = String::new();
         let read = open_source(&file, true).and_then(|mut h| std::io::Read::read_to_string(&mut h, &mut content));
-        icacls(&[&f, "/remove:d", "*S-1-1-0"]);
-        icacls(&[&d, "/remove:d", "*S-1-1-0"]);
+        drop(undo);
         drop(guard);
         assert!(normal_list.is_err() && normal_open.is_err(), "the deny entries did not take effect");
         assert_eq!(seen, vec!["HR/secret.txt"]);

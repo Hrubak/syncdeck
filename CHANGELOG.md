@@ -6,6 +6,8 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-09
+
 ### Changed
 - SharePoint jobs now upload files and folders with `#` in their names (e.g. `Skill #1.doc`) instead of failing them with error 123. SharePoint Online accepts `#` and `%`.
 
@@ -220,7 +222,8 @@ All notable changes to Syncdeck are recorded here. The format follows
 - Robocopy "Modified" files (change time only) are classified and explained, and the job editor
   warns that copying permissions from a NAS re-copies every file.
 
-[Unreleased]: https://github.com/Hrubak/syncdeck/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/Hrubak/syncdeck/compare/v0.6.3...HEAD
+[0.6.3]: https://github.com/Hrubak/syncdeck/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/Hrubak/syncdeck/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/Hrubak/syncdeck/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Hrubak/syncdeck/compare/v0.5.0...v0.6.0

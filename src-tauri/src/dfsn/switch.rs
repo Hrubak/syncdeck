@@ -1,24 +1,29 @@
-//! Namespace target changes for a migration (slice 8): the second step that changes anything.
+//! Namespace target changes for a migration (slice 8, and slice 9 for removing the old target).
 //!
 //! - Preview (`migration_namespace_plan`, read-only): runs the namespace check (`ps/dfsn.ps1`,
-//!   also reading the planned share on this server) and `build_plan` works out three changes,
+//!   also reading the planned share on this server) and `build_plan` works out four changes,
 //!   each with its blockers, the exact PowerShell and one fingerprint over everything they read:
 //!   1. add `\\this server\share` as a folder target (Online only when the last DFSR check is
 //!      Healthy and at most 24 h old, else Offline);
 //!   2. bring an Offline target on this server Online (same DFSR gate);
 //!   3. take the old server's Online target(s) Offline, only once a fresh check shows the new
-//!      target Online on the target folder.
+//!      target Online on the target folder;
+//!   4. remove the old server's Offline target(s), only when every checklist step is done from
+//!      its own check (overrides never count) and Syncdeck took each one offline at least
+//!      7 days ago (taken offline by hand: a warning, the time is unknown). The referral
+//!      priority is recorded so undo re-adds each target exactly as it was (Offline).
 //! - Change (`migration_namespace_change`): only from an explicit confirm in the UI. Runs the
 //!   preview again and refuses when it is blocked or differs from the confirmed one.
-//!   `ps/dfsn_apply.ps1` checks again and writes. What changed is recorded
+//!   `ps/dfsn_apply.ps1` (removing old targets: `ps/dfsn_remove.ps1`) checks again and writes. What changed is recorded
 //!   (`Migration.namespace_actions`) before the preview is refreshed.
 //! - Undo (`migration_namespace_undo`): the latest active change only (so the new target cannot
 //!   be removed while the old one is offline), only on the server that made it, only while the
 //!   targets still look the way Syncdeck left them, never leaving the folder without an Online
 //!   target.
 //!
-//! Never: remove the old target, referral priority, namespace settings, shares, NTFS, DFSR,
-//! clients. The read-only checklist steps stay driven by the namespace check.
+//! Never: remove an Online target or one on another server, set referral priority (except the
+//! undo re-add, with the recorded values), namespace settings, shares, NTFS, DFSR, clients. The
+//! read-only checklist steps stay driven by the namespace check.
 
 use chrono::{DateTime, Duration, Utc};
 use sha2::{Digest, Sha256};
@@ -35,8 +40,13 @@ type R<T> = Result<T, String>;
 
 /// A target on this server goes Online only after a Healthy DFSR check at most this old.
 pub const DFSR_MAX_AGE_HOURS: i64 = 24;
+/// An old target Syncdeck took offline can be removed this long after.
+pub const SOAK_DAYS: i64 = 7;
 const ONLINE: &str = "Online";
 const OFFLINE: &str = "Offline";
+const REMOVED: &str = "Removed";
+/// DFS referral priority rank range.
+const MAX_PRIORITY_RANK: i64 = 31;
 
 /// PowerShell string literal.
 fn q(s: &str) -> String {
@@ -45,6 +55,46 @@ fn q(s: &str) -> String {
 
 fn set_state_command(ns: &str, tp: &str, state: &str) -> String {
     format!("Set-DfsnFolderTarget -Path {} -TargetPath {} -State {state}", q(ns), q(tp))
+}
+
+fn remove_command(ns: &str, tp: &str) -> String {
+    format!("Remove-DfsnFolderTarget -Path {} -TargetPath {}", q(ns), q(tp))
+}
+
+/// The undo of a removal: the target back, Offline, with its recorded referral priority.
+fn add_back_command(ns: &str, tp: &str, class: &str, rank: i64) -> String {
+    format!("New-DfsnFolderTarget -Path {} -TargetPath {} -State Offline -ReferralPriorityClass {} -ReferralPriorityRank {rank}", q(ns), q(tp), q(class))
+}
+
+/// Referral priority class without case or separators: `sitecost-normal`, `SiteCostNormal` and
+/// `sitecost_normal` all give `sitecostnormal`.
+fn priority_key(c: &str) -> String {
+    c.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_lowercase()
+}
+
+/// One of the five DFS referral priority classes, in any spelling Get-DfsnFolderTarget may use.
+pub fn known_priority_class(c: &str) -> bool {
+    ["globalhigh", "sitecosthigh", "sitecostnormal", "sitecostlow", "globallow"].contains(&priority_key(c).as_str())
+}
+
+/// When Syncdeck took `tp` offline: its latest active take-offline record for this folder.
+fn offline_since(actions: &[NamespaceAction], ns: &str, tp: &str) -> Option<String> {
+    actions
+        .iter()
+        .rev()
+        .filter(|a| a.active() && a.kind == NamespaceActionKind::TakeOldOffline && norm(&a.namespace_path) == norm(ns))
+        .find(|a| a.targets.iter().any(|t| norm(&t.target_path) == norm(tp)))
+        .map(|a| a.done_at.clone())
+}
+
+/// What removing the old target(s) depends on beyond the namespace check.
+#[derive(Debug, Default)]
+pub struct RemovalInputs<'a> {
+    /// Checklist steps other than the two namespace ones that are not done from their own
+    /// checks (`migration::checks_not_done`).
+    pub not_done: Vec<String>,
+    /// Syncdeck's namespace changes: when each old target was taken offline.
+    pub actions: &'a [NamespaceAction],
 }
 
 /// DFSR gate for putting a target on this server Online.
@@ -133,8 +183,12 @@ fn mine_problem(t: &NamespaceTarget, target_path: &str) -> Option<String> {
 }
 
 fn fingerprint(p: &NamespacePlan, r: &NamespaceReport) -> String {
-    let mut targets: Vec<(String, String, String)> =
-        r.targets.iter().map(|t| (norm(&t.target_path), t.state.trim().to_ascii_lowercase(), norm(t.local_path.as_deref().unwrap_or("")))).collect();
+    // Referral priority too: a removal records it for undo.
+    let mut targets: Vec<(String, String, String, String, Option<i64>)> = r
+        .targets
+        .iter()
+        .map(|t| (norm(&t.target_path), t.state.trim().to_ascii_lowercase(), norm(t.local_path.as_deref().unwrap_or("")), t.priority_class.clone().unwrap_or_default(), t.priority_rank))
+        .collect();
     targets.sort();
     let planned = r.planned_share.as_ref().map(|s| (s.name.to_ascii_lowercase(), norm(s.path.as_deref().unwrap_or("")), s.error.is_some()));
     let key = serde_json::json!([
@@ -146,9 +200,9 @@ fn fingerprint(p: &NamespacePlan, r: &NamespaceReport) -> String {
     h.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// Works out the three changes from a fresh, finished namespace check. `requested`: the new
+/// Works out the four changes from a fresh, finished namespace check. `requested`: the new
 /// target path the user typed (None = the suggestion).
-pub fn build_plan(r: &NamespaceReport, dfsr: Option<&DfsrReport>, share_name: Option<String>, requested: Option<&str>, now: DateTime<Utc>) -> NamespacePlan {
+pub fn build_plan(r: &NamespaceReport, dfsr: Option<&DfsrReport>, share_name: Option<String>, requested: Option<&str>, removal: &RemovalInputs, now: DateTime<Utc>) -> NamespacePlan {
     let me = r.computer.clone();
     let ns = r.namespace_path.clone();
     let mut p = NamespacePlan {
@@ -242,6 +296,9 @@ pub fn build_plan(r: &NamespaceReport, dfsr: Option<&DfsrReport>, share_name: Op
     p.offline_blockers = off;
     p.offline_commands = p.old_online_targets.iter().map(|t| set_state_command(&ns, t, OFFLINE)).collect();
 
+    // 4. Remove the old server's Offline target(s).
+    plan_removal(&mut p, r, fatal.as_deref(), removal, now);
+
     // Things worth knowing.
     if let Some(s) = r.folder_state.as_deref().filter(|s| !s.trim().is_empty() && !s.trim().eq_ignore_ascii_case(ONLINE)) {
         p.notes.push(format!("The namespace folder itself is {s}: clients get no referral until it is Online. Syncdeck does not change folder settings."));
@@ -249,13 +306,91 @@ pub fn build_plan(r: &NamespaceReport, dfsr: Option<&DfsrReport>, share_name: Op
     for t in r.targets.iter().filter(|t| t.role == DfsrMemberRole::Old) {
         let class = t.priority_class.as_deref().unwrap_or("").trim();
         let rank = t.priority_rank.unwrap_or(0);
-        if (!class.is_empty() && !class.eq_ignore_ascii_case("SiteCostNormal")) || rank != 0 {
-            p.notes.push(format!("The old target {} uses referral priority {class} (rank {rank}). The new target gets the default (SiteCostNormal); Syncdeck never changes referral priority.", t.target_path));
+        if (!class.is_empty() && priority_key(class) != "sitecostnormal") || rank != 0 {
+            p.notes.push(format!("The old target {} uses referral priority {class} (rank {rank}). The new target gets the default (SiteCostNormal); Syncdeck does not copy or change referral priority.", t.target_path));
         }
     }
     p.fingerprint = fingerprint(&p, r);
     p.checked_at = now_iso();
     p
+}
+
+fn utc_text(t: DateTime<Utc>) -> String {
+    t.format("%Y-%m-%d %H:%M UTC").to_string()
+}
+
+/// Step 4: the old server's Offline targets, and what blocks removing them.
+fn plan_removal(p: &mut NamespacePlan, r: &NamespaceReport, fatal: Option<&str>, removal: &RemovalInputs, now: DateTime<Utc>) {
+    let ns = r.namespace_path.clone();
+    let old: Vec<&NamespaceTarget> = r.targets.iter().filter(|t| t.role == DfsrMemberRole::Old).collect();
+    p.remove_targets = old
+        .iter()
+        .filter(|t| !t.online)
+        .map(|t| RemovableTarget {
+            target_path: t.target_path.clone(),
+            state: t.state.trim().to_string(),
+            priority_class: t.priority_class.clone(),
+            priority_rank: t.priority_rank,
+            offline_since: offline_since(removal.actions, &ns, &t.target_path),
+        })
+        .collect();
+    let (mut rm, mut warn) = (Vec::new(), Vec::new());
+    if let Some(f) = fatal {
+        rm.push(f.to_string());
+    } else {
+        if p.remove_targets.is_empty() {
+            rm.push("The old server has no Offline target to remove.".into());
+        }
+        for t in old.iter().filter(|t| t.online) {
+            rm.push(format!("{} is still Online: take the old target offline first (step 3), then wait {SOAK_DAYS} days.", t.target_path));
+        }
+        if !p.remove_targets.is_empty() {
+            if !r.on_new_target {
+                let why = r.new_target_reasons.first().cloned().unwrap_or_default();
+                rm.push(format!("The new target must be Online and point at the target folder. {why}").trim().to_string());
+            }
+            if !removal.not_done.is_empty() {
+                rm.push("Removal needs every cutover checklist step done from its own check (Safe to remove old server); overrides do not count.".into());
+                rm.extend(removal.not_done.iter().cloned());
+            }
+            for t in &p.remove_targets {
+                if !t.state.eq_ignore_ascii_case(OFFLINE) {
+                    rm.push(format!("{} is {}, not Offline.", t.target_path, if t.state.is_empty() { "in an unknown state" } else { &t.state }));
+                }
+                let class_ok = t.priority_class.as_deref().is_some_and(known_priority_class);
+                let rank_ok = t.priority_rank.is_some_and(|k| (0..=MAX_PRIORITY_RANK).contains(&k));
+                if !class_ok || !rank_ok {
+                    rm.push(format!(
+                        "The referral priority of {} could not be read ({} rank {}), so undo could not re-add it as it was. Remove it by hand if you need to.",
+                        t.target_path,
+                        t.priority_class.as_deref().unwrap_or("no class"),
+                        t.priority_rank.map(|k| k.to_string()).unwrap_or_else(|| "none".into())
+                    ));
+                }
+                match t.offline_since.as_deref() {
+                    None => warn.push(format!(
+                        "{} was taken offline outside Syncdeck, so Syncdeck cannot tell how long it has been Offline. Remove it only once clients have used the new target for at least {SOAK_DAYS} days.",
+                        t.target_path
+                    )),
+                    Some(s) => match DateTime::parse_from_rfc3339(s).map(|d| d.with_timezone(&Utc)) {
+                        Err(_) => rm.push(format!("The time Syncdeck took {} offline is unknown.", t.target_path)),
+                        Ok(since) if since > now + Duration::minutes(5) => rm.push(format!("The time Syncdeck took {} offline is in the future.", t.target_path)),
+                        Ok(since) if now < since + Duration::days(SOAK_DAYS) => rm.push(format!(
+                            "Syncdeck took {} offline on {}: remove it from {} ({SOAK_DAYS} days Offline first).",
+                            t.target_path,
+                            utc_text(since),
+                            utc_text(since + Duration::days(SOAK_DAYS))
+                        )),
+                        Ok(_) => {}
+                    },
+                }
+            }
+        }
+    }
+    p.can_remove_old = rm.is_empty();
+    p.remove_blockers = rm;
+    p.remove_warnings = warn;
+    p.remove_commands = p.remove_targets.iter().map(|t| remove_command(&ns, &t.target_path)).collect();
 }
 
 /// Change only from the preview the user confirmed, and only when nothing blocks it.
@@ -264,6 +399,7 @@ pub fn check_change(p: &NamespacePlan, kind: NamespaceActionKind, confirmed_fing
         NamespaceActionKind::AddTarget => &p.add_blockers,
         NamespaceActionKind::BringOnline => &p.online_blockers,
         NamespaceActionKind::TakeOldOffline => &p.offline_blockers,
+        NamespaceActionKind::RemoveOldTargets => &p.remove_blockers,
     };
     if let Some(b) = blockers.first() {
         return Err(format!("Nothing was changed: {b}"));
@@ -289,6 +425,12 @@ pub fn change_params(p: &NamespacePlan, kind: NamespaceActionKind) -> serde_json
             "mode": "setState", "namespacePath": p.namespace_path, "host": p.old_server,
             "targets": p.old_online_targets.iter().map(|t| serde_json::json!({ "targetPath": t, "from": ONLINE, "to": OFFLINE })).collect::<Vec<_>>(),
         }),
+        // The script removes a target only while it is Offline with this priority, so the
+        // record (taken from the same plan) lets undo re-add it exactly.
+        NamespaceActionKind::RemoveOldTargets => serde_json::json!({
+            "mode": "removeTargets", "namespacePath": p.namespace_path, "host": p.old_server,
+            "targets": p.remove_targets.iter().map(|t| serde_json::json!({ "targetPath": t.target_path, "priorityClass": t.priority_class, "priorityRank": t.priority_rank })).collect::<Vec<_>>(),
+        }),
     }
 }
 
@@ -299,19 +441,39 @@ pub fn record_for(p: &NamespacePlan, kind: NamespaceActionKind, done: &[String],
     let (targets, undo): (Vec<NamespaceActionTarget>, Vec<String>) = match kind {
         NamespaceActionKind::AddTarget => {
             let tp = p.new_target_path.trim().to_string();
-            let undo = format!("Remove-DfsnFolderTarget -Path {} -TargetPath {}", q(ns), q(&tp));
-            (vec![NamespaceActionTarget { target_path: tp, previous_state: None, new_state: p.new_target_state.clone() }], vec![undo])
+            let undo = remove_command(ns, &tp);
+            (vec![NamespaceActionTarget { target_path: tp, previous_state: None, new_state: p.new_target_state.clone(), ..Default::default() }], vec![undo])
         }
         NamespaceActionKind::BringOnline => {
             let tp = p.online_target.clone().unwrap_or_default();
             let undo = set_state_command(ns, &tp, OFFLINE);
-            (vec![NamespaceActionTarget { target_path: tp, previous_state: Some(OFFLINE.into()), new_state: ONLINE.into() }], vec![undo])
+            (vec![NamespaceActionTarget { target_path: tp, previous_state: Some(OFFLINE.into()), new_state: ONLINE.into(), ..Default::default() }], vec![undo])
         }
         NamespaceActionKind::TakeOldOffline => p
             .old_online_targets
             .iter()
             .filter(|t| was_done(t))
-            .map(|t| (NamespaceActionTarget { target_path: t.clone(), previous_state: Some(ONLINE.into()), new_state: OFFLINE.into() }, set_state_command(ns, t, ONLINE)))
+            .map(|t| {
+                (NamespaceActionTarget { target_path: t.clone(), previous_state: Some(ONLINE.into()), new_state: OFFLINE.into(), ..Default::default() }, set_state_command(ns, t, ONLINE))
+            })
+            .unzip(),
+        NamespaceActionKind::RemoveOldTargets => p
+            .remove_targets
+            .iter()
+            .filter(|t| was_done(&t.target_path))
+            .map(|t| {
+                let class = t.priority_class.clone().unwrap_or_default();
+                let rank = t.priority_rank.unwrap_or_default();
+                let undo = add_back_command(ns, &t.target_path, &class, rank);
+                let target = NamespaceActionTarget {
+                    target_path: t.target_path.clone(),
+                    previous_state: Some(t.state.clone()),
+                    new_state: REMOVED.into(),
+                    priority_class: Some(class),
+                    priority_rank: Some(rank),
+                };
+                (target, undo)
+            })
             .unzip(),
     };
     NamespaceAction {
@@ -410,10 +572,47 @@ pub fn check_undo(actions: &[NamespaceAction], index: usize, r: &NamespaceReport
             let targets: Vec<serde_json::Value> = back.iter().map(|t| serde_json::json!({ "targetPath": t, "from": OFFLINE, "to": ONLINE })).collect();
             Ok(UndoCheck::Apply(serde_json::json!({ "mode": "setState", "namespacePath": ns, "host": old_host, "targets": targets }), note))
         }
+        // Re-add each removed target that is still gone, Offline, with its recorded priority.
+        NamespaceActionKind::RemoveOldTargets => {
+            let (mut back, mut skipped) = (Vec::new(), Vec::new());
+            for x in &rec.targets {
+                match find(r, &x.target_path) {
+                    Some(t) => skipped.push(format!("{} is a target again ({})", x.target_path, if t.state.trim().is_empty() { "unknown state" } else { t.state.trim() })),
+                    None => back.push(x),
+                }
+            }
+            let note = (!skipped.is_empty()).then(|| format!("Skipped: {}.", skipped.join("; ")));
+            if back.is_empty() {
+                return Ok(UndoCheck::Nothing(note.unwrap_or_default()));
+            }
+            for x in &back {
+                let class_ok = x.priority_class.as_deref().is_some_and(known_priority_class);
+                let rank_ok = x.priority_rank.is_some_and(|k| (0..=MAX_PRIORITY_RANK).contains(&k));
+                if !class_ok || !rank_ok {
+                    return Err(format!("The record has no usable referral priority for {}. Nothing was changed: re-add it by hand.", x.target_path));
+                }
+            }
+            let old_host = target_parts(&back[0].target_path).map(|(h, _)| h).unwrap_or_default();
+            if same_computer(&old_host, &r.computer) {
+                return Err(format!("{} is on this server, not the old one. Nothing was changed.", back[0].target_path));
+            }
+            let targets: Vec<serde_json::Value> =
+                back.iter().map(|x| serde_json::json!({ "targetPath": x.target_path, "priorityClass": x.priority_class, "priorityRank": x.priority_rank })).collect();
+            Ok(UndoCheck::Apply(serde_json::json!({ "mode": "addTargets", "namespacePath": ns, "host": old_host, "targets": targets }), note))
+        }
     }
 }
 
-/// Output of `dfsn_apply.ps1`.
+/// The script for a change or undo: removing old targets and re-adding them live in
+/// `dfsn_remove.ps1` (slice 9), everything else in `dfsn_apply.ps1`.
+pub fn script_for(params: &serde_json::Value) -> Script {
+    match params["mode"].as_str() {
+        Some("removeTargets" | "addTargets") => Script::DfsnRemove,
+        _ => Script::DfsnApply,
+    }
+}
+
+/// Output of `dfsn_apply.ps1` and `dfsn_remove.ps1`.
 #[derive(Debug, Default, serde::Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct ApplyResult {
@@ -425,12 +624,20 @@ pub struct ApplyResult {
     pub done: Vec<String>,
 }
 
-/// Runs the check and builds the plan (blocking).
-fn run_plan(m: &Migration, requested: Option<&str>) -> R<(NamespaceReport, NamespacePlan)> {
+/// The checklist steps (besides the namespace ones) not done from their checks, from the
+/// migration's stored checks and the seed job's latest run.
+fn not_done(s: &AppState, m: &Migration) -> R<Vec<String>> {
+    let seed = crate::migration::SeedFacts::read(&s.store, m)?;
+    Ok(crate::migration::checks_not_done(m, &seed))
+}
+
+/// Runs the check and builds the plan (blocking). `not_done`: from `not_done`.
+fn run_plan(m: &Migration, requested: Option<&str>, not_done: Vec<String>) -> R<(NamespaceReport, NamespacePlan)> {
     let base = report_base(m)?;
     let share = planned_share_name(m);
     let report = run_check(base, share.as_deref());
-    let plan = build_plan(&report, m.dfsr_health.as_ref(), share, requested, Utc::now());
+    let removal = RemovalInputs { not_done, actions: &m.namespace_actions };
+    let plan = build_plan(&report, m.dfsr_health.as_ref(), share, requested, &removal, Utc::now());
     Ok((report, plan))
 }
 
@@ -449,7 +656,8 @@ fn store(s: &AppState, id: &str, report: NamespaceReport, plan: NamespacePlan, e
 /// Refreshes the preview after a write (read-only), keeping the typed new target path.
 async fn refresh(s: &AppState, id: &str, requested: Option<String>) -> R<Migration> {
     let m = s.store.migration(id)?.ok_or("Migration not found")?;
-    let (report, plan) = tauri::async_runtime::spawn_blocking(move || run_plan(&m, requested.as_deref())).await.map_err(|e| e.to_string())??;
+    let nd = not_done(s, &m)?;
+    let (report, plan) = tauri::async_runtime::spawn_blocking(move || run_plan(&m, requested.as_deref(), nd)).await.map_err(|e| e.to_string())??;
     store(s, id, report, plan, |_| {})
 }
 
@@ -457,22 +665,25 @@ async fn refresh(s: &AppState, id: &str, requested: Option<String>) -> R<Migrati
 #[tauri::command]
 pub async fn migration_namespace_plan(s: State<'_, AppState>, migration_id: String, new_target_path: Option<String>) -> R<Migration> {
     let m = s.store.migration(&migration_id)?.ok_or("Migration not found")?;
-    let (report, plan) = tauri::async_runtime::spawn_blocking(move || run_plan(&m, new_target_path.as_deref())).await.map_err(|e| e.to_string())??;
+    let nd = not_done(&s, &m)?;
+    let (report, plan) = tauri::async_runtime::spawn_blocking(move || run_plan(&m, new_target_path.as_deref(), nd)).await.map_err(|e| e.to_string())??;
     store(&s, &migration_id, report, plan, |_| {})
 }
 
-/// Makes one confirmed change. Writes: one New-DfsnFolderTarget, or Set-DfsnFolderTarget -State
-/// on the listed targets.
+/// Makes one confirmed change. Writes: one New-DfsnFolderTarget, Set-DfsnFolderTarget -State on
+/// the listed targets, or Remove-DfsnFolderTarget on the old server's Offline targets.
 #[tauri::command]
 pub async fn migration_namespace_change(s: State<'_, AppState>, migration_id: String, kind: NamespaceActionKind, new_target_path: Option<String>, fingerprint: String) -> R<Migration> {
     let m = s.store.migration(&migration_id)?.ok_or("Migration not found")?;
+    let nd = not_done(&s, &m)?;
     let requested = new_target_path.clone();
     let (report, plan, res) = tauri::async_runtime::spawn_blocking(move || -> R<_> {
-        let (report, plan) = run_plan(&m, requested.as_deref())?;
+        let (report, plan) = run_plan(&m, requested.as_deref(), nd)?;
         if let Err(e) = check_change(&plan, kind, &fingerprint) {
             return Ok((report, plan, Err(e)));
         }
-        let res = powershell::run::<ApplyResult>(Script::DfsnApply, &change_params(&plan, kind), DEFAULT_TIMEOUT);
+        let params = change_params(&plan, kind);
+        let res = powershell::run::<ApplyResult>(script_for(&params), &params, DEFAULT_TIMEOUT);
         Ok((report, plan, res))
     })
     .await
@@ -501,18 +712,21 @@ pub async fn migration_namespace_change(s: State<'_, AppState>, migration_id: St
     }
 }
 
-/// Undoes one recorded change (the latest active one). Writes: one Remove-DfsnFolderTarget, or
-/// Set-DfsnFolderTarget -State on the recorded targets.
+/// Undoes one recorded change (the latest active one). Writes: one Remove-DfsnFolderTarget,
+/// Set-DfsnFolderTarget -State on the recorded targets, or New-DfsnFolderTarget (Offline, with
+/// the recorded referral priority) for removed targets.
 #[tauri::command]
 pub async fn migration_namespace_undo(s: State<'_, AppState>, migration_id: String, index: usize) -> R<Migration> {
     let m = s.store.migration(&migration_id)?.ok_or("Migration not found")?;
+    let nd = not_done(&s, &m)?;
     let requested = m.namespace_plan.as_ref().map(|p| p.new_target_path.clone()).filter(|p| !p.is_empty());
     let actions = m.namespace_actions.clone();
+    let re_added = actions.get(index).is_some_and(|a| a.kind == NamespaceActionKind::RemoveOldTargets);
     let req2 = requested.clone();
     let (report, plan, outcome) = tauri::async_runtime::spawn_blocking(move || -> R<_> {
-        let (report, plan) = run_plan(&m, req2.as_deref())?;
+        let (report, plan) = run_plan(&m, req2.as_deref(), nd)?;
         let outcome = match check_undo(&actions, index, &report) {
-            Ok(UndoCheck::Apply(params, note)) => powershell::run::<ApplyResult>(Script::DfsnApply, &params, DEFAULT_TIMEOUT).map(|r| (Some(r), note)),
+            Ok(UndoCheck::Apply(params, note)) => powershell::run::<ApplyResult>(script_for(&params), &params, DEFAULT_TIMEOUT).map(|r| (Some(r), note)),
             Ok(UndoCheck::Nothing(note)) => Ok((None, Some(note))),
             Err(e) => Err(e),
         };
@@ -557,13 +771,14 @@ pub async fn migration_namespace_undo(s: State<'_, AppState>, migration_id: Stri
         }
         // Part of the targets set back: keep the rest on the record so they can still be undone.
         Some(r) => {
+            let how = if re_added { "Added back (Offline)" } else { "Set back Online" };
             err = Some(format!("{} The targets that were set back are no longer on the record; undo again for the rest.", r.message));
             Box::new(move |a: &mut Vec<NamespaceAction>| {
                 if let Some(x) = a.get_mut(index) {
                     let back: Vec<String> = x.targets.iter().filter(|t| r.done.iter().any(|d| norm(d) == norm(&t.target_path))).map(|t| t.target_path.clone()).collect();
                     x.targets.retain(|t| !back.iter().any(|b| norm(b) == norm(&t.target_path)));
                     x.undo_commands.retain(|c| !back.iter().any(|b| c.contains(&q(b))));
-                    x.undo_note = Some(format!("Set back Online on {now}: {}.", back.join(", ")));
+                    x.undo_note = Some(format!("{how} on {now}: {}.", back.join(", ")));
                 }
             })
         }

@@ -663,6 +663,8 @@ pub enum NamespaceActionKind {
     BringOnline,
     /// Set the old server's Online target(s) Offline.
     TakeOldOffline,
+    /// Removed the old server's Offline target(s) from the folder (slice 9).
+    RemoveOldTargets,
 }
 
 /// One target a change touched, and its state before and after.
@@ -672,7 +674,24 @@ pub struct NamespaceActionTarget {
     pub target_path: String,
     /// None for a target Syncdeck added.
     pub previous_state: Option<String>,
+    /// "Removed" for a target Syncdeck removed.
     pub new_state: String,
+    /// Removed targets only: the referral priority read right before removal, exactly as
+    /// Get-DfsnFolderTarget returned it, so undo re-adds the target as it was.
+    pub priority_class: Option<String>,
+    pub priority_rank: Option<i64>,
+}
+
+/// An old-server target the preview would remove (slice 9).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct RemovableTarget {
+    pub target_path: String,
+    pub state: String,
+    pub priority_class: Option<String>,
+    pub priority_rank: Option<i64>,
+    /// When Syncdeck took it offline (its active take-offline record), else None (by hand).
+    pub offline_since: Option<String>,
 }
 
 /// A namespace change Syncdeck made. Undo touches only these targets, and only if they still
@@ -748,6 +767,13 @@ pub struct NamespacePlan {
     pub can_take_old_offline: bool,
     pub offline_blockers: Vec<String>,
     pub offline_commands: Vec<String>,
+    // Remove the old server's Offline target(s) (slice 9).
+    pub remove_targets: Vec<RemovableTarget>,
+    pub can_remove_old: bool,
+    pub remove_blockers: Vec<String>,
+    /// Allowed, but worth reading first (a target taken offline by hand: no soak time known).
+    pub remove_warnings: Vec<String>,
+    pub remove_commands: Vec<String>,
     pub notes: Vec<String>,
     /// Changes when anything a change depends on changes; a change refuses a stale preview.
     pub fingerprint: String,

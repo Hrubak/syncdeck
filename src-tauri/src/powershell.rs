@@ -47,6 +47,9 @@ pub enum Script {
     /// Adds, removes or sets the state of DFS namespace folder targets. Only after a confirm in
     /// the UI (dfsn/switch.rs).
     DfsnApply,
+    /// Removes the old server's Offline namespace folder targets, or re-adds them (undo). Only
+    /// after a confirm in the UI (dfsn/switch.rs, slice 9).
+    DfsnRemove,
     /// Test only: returns `$SyncdeckParams` unchanged.
     #[cfg(test)]
     Echo,
@@ -66,6 +69,7 @@ impl Script {
             Script::SharePlan => "share_plan",
             Script::ShareApply => "share_apply",
             Script::DfsnApply => "dfsn_apply",
+            Script::DfsnRemove => "dfsn_remove",
             #[cfg(test)]
             Script::Echo => "echo",
             #[cfg(test)]
@@ -83,6 +87,7 @@ impl Script {
             Script::SharePlan => include_str!("ps/share_plan.ps1"),
             Script::ShareApply => include_str!("ps/share_apply.ps1"),
             Script::DfsnApply => include_str!("ps/dfsn_apply.ps1"),
+            Script::DfsnRemove => include_str!("ps/dfsn_remove.ps1"),
             #[cfg(test)]
             Script::Echo => "$SyncdeckParams | ConvertTo-Json -Depth 5 -Compress",
             #[cfg(test)]
@@ -184,7 +189,7 @@ mod tests {
     #[test]
     fn scripts_fit_the_command_line() {
         // Windows command lines are limited to 32767 characters.
-        for s in [Script::Prereqs, Script::Permissions, Script::Dfsr, Script::Dfsn, Script::Gpo, Script::SharePlan, Script::ShareApply, Script::DfsnApply] {
+        for s in [Script::Prereqs, Script::Permissions, Script::Dfsr, Script::Dfsn, Script::Gpo, Script::SharePlan, Script::ShareApply, Script::DfsnApply, Script::DfsnRemove] {
             assert!(encode(&full_text(s)).len() < 30_000, "{} is too long", s.name());
         }
     }

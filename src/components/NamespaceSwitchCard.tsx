@@ -1,11 +1,11 @@
 import { useState } from "react";
 import clsx from "clsx";
-import { CheckCircle2, CircleDashed, Eye, Info, PlusCircle, Power, PowerOff, Undo2, XCircle } from "lucide-react";
+import { CheckCircle2, CircleDashed, Eye, Info, PlusCircle, Power, PowerOff, Trash2, Undo2, XCircle } from "lucide-react";
 import { api } from "../api";
 import { Button, Card, Field, inputCls } from "./ui";
 import { Banner, ConfirmPanel } from "./confirm";
 import { fmtDateTime } from "../lib/format";
-import type { Migration, NamespaceAction, NamespaceActionKind } from "../lib/types";
+import type { Migration, NamespaceAction, NamespaceActionKind, NamespaceActionTarget, RemovableTarget } from "../lib/types";
 
 const norm = (p: string | null | undefined) => (p ?? "").trim().replace(/\\+$/, "").toLowerCase();
 
@@ -13,7 +13,28 @@ const KIND_LABEL: Record<NamespaceActionKind, string> = {
   addTarget: "Added the new target",
   bringOnline: "Brought the new target online",
   takeOldOffline: "Took the old target offline",
+  removeOldTargets: "Removed the old target",
 };
+
+const priority = (t: { priorityClass?: string | null; priorityRank?: number | null }) => `priority ${t.priorityClass ?? "unknown"}, rank ${t.priorityRank ?? "unknown"}`;
+
+function actionTargetText(t: NamespaceActionTarget): string {
+  if (t.newState === "Removed") return `${t.previousState ?? "Offline"} → removed (${priority(t)})`;
+  return t.previousState ? `${t.previousState} → ${t.newState}` : `added ${t.newState}`;
+}
+
+function RemoveList({ targets }: { targets: RemovableTarget[] }) {
+  return (
+    <ul className="list-disc ml-5 mb-2 selectable">
+      {targets.map((t) => (
+        <li key={t.targetPath}>
+          <span className="font-mono">{t.targetPath}</span>: {t.state || "unknown state"}, {priority(t)},{" "}
+          {t.offlineSince ? `taken offline by Syncdeck ${fmtDateTime(t.offlineSince)}` : "taken offline outside Syncdeck"}
+        </li>
+      ))}
+    </ul>
+  );
+}
 
 const CACHE_NOTE =
   "Clients keep the old referral until their referral cache expires (the folder's referral TTL, 1800 seconds by default). To switch a client sooner, run dfsutil cache referral flush on that client. Syncdeck never changes clients.";
@@ -22,9 +43,10 @@ type Busy = null | "plan" | NamespaceActionKind | "undo";
 type Confirm = null | NamespaceActionKind | { undo: number };
 
 /**
- * Namespace target changes (slice 8): add this server's share as a folder target, bring it online,
- * take the old server's target offline. The preview only reads; each change and each undo asks to
- * confirm first. Removing the old target stays manual.
+ * Namespace target changes (slices 8 and 9): add this server's share as a folder target, bring it
+ * online, take the old server's target offline, then remove it once every checklist step is done
+ * from its check and it has been Offline 7 days. The preview only reads; each change and each undo
+ * asks to confirm first.
  */
 export function NamespaceSwitchCard({ migration: m, onChange }: { migration: Migration; onChange: (m: Migration) => void }) {
   const plan = m.namespacePlan ?? null;
@@ -74,7 +96,7 @@ export function NamespaceSwitchCard({ migration: m, onChange }: { migration: Mig
       }
     >
       <p className="text-[12.5px] text-fg-2 mb-3">
-        Points the namespace folder at this server in up to three steps, each confirmed on its own: add this server's share as a folder target, bring it online, then take the old server's target offline. The preview only reads. Changes are undone newest first. Removing the old target, referral priority and anything on the old server stay manual. Needs an account with rights on the namespace.
+        Points the namespace folder at this server in up to four steps, each confirmed on its own: add this server's share as a folder target, bring it online, take the old server's target offline, and finally remove it. The preview only reads. Changes are undone newest first. The old share and anything else on the old server stay manual. Needs an account with rights on the namespace.
       </p>
       {!ns && <div className="text-[12.5px] text-fg-3">Set the DFS namespace folder on this migration (Edit) to use this.</div>}
 
@@ -176,6 +198,38 @@ export function NamespaceSwitchCard({ migration: m, onChange }: { migration: Mig
               <Commands lines={plan.offlineCommands} />
             </ConfirmPanel>
           )}
+
+          <Step
+            n={4}
+            title={plan.removeTargets.length > 1 ? `Remove the old server's ${plan.removeTargets.length} targets` : "Remove the old server's target"}
+            ok={plan.canRemoveOld}
+            danger
+            blockers={plan.removeBlockers}
+            detail={plan.canRemoveOld ? "Every checklist step is done from its check. Removes the Offline target(s) from the folder; the old share and server are not touched." : null}
+            commands={plan.canRemoveOld ? plan.removeCommands : []}
+            button={
+              <Button size="sm" variant="danger" icon={<Trash2 size={13} />} onClick={() => setConfirm("removeOldTargets")} disabled={!!busy || !plan.canRemoveOld || planStale}>
+                Remove old target…
+              </Button>
+            }
+            confirming={confirm === "removeOldTargets"}
+          />
+          {plan.removeTargets.length > 0 && confirm !== "removeOldTargets" && (
+            <div className="ml-6 text-[12px] text-fg-2">
+              <RemoveList targets={plan.removeTargets} />
+            </div>
+          )}
+          {plan.canRemoveOld && plan.removeWarnings.map((w) => <Banner key={w}>{w}</Banner>)}
+          {confirm === "removeOldTargets" && (
+            <ConfirmPanel title={`Remove ${plan.removeTargets.length} old target(s) from ${plan.namespacePath}?`} action="Remove" danger busy={busy === "removeOldTargets"} onConfirm={() => change("removeOldTargets")} onCancel={() => setConfirm(null)}>
+              <RemoveList targets={plan.removeTargets} />
+              <p>
+                Only Offline targets on the old server are removed; clients already get no referral to them. Their referral priority is recorded: undo adds them back Offline with the same priority. Syncdeck checks again first and stops if anything changed since this preview.
+              </p>
+              {plan.removeWarnings.length > 0 && <p className="mt-1 text-warn-text">{plan.removeWarnings.join(" ")}</p>}
+              <Commands lines={plan.removeCommands} />
+            </ConfirmPanel>
+          )}
         </div>
       )}
 
@@ -206,11 +260,11 @@ export function NamespaceSwitchCard({ migration: m, onChange }: { migration: Mig
   );
 }
 
-function Step({ n, title, ok, blockers, detail, commands, button, confirming }: { n: number; title: string; ok: boolean; blockers: string[]; detail?: string | null; commands: string[]; button: React.ReactNode; confirming: boolean }) {
+function Step({ n, title, ok, danger, blockers, detail, commands, button, confirming }: { n: number; title: string; ok: boolean; danger?: boolean; blockers: string[]; detail?: string | null; commands: string[]; button: React.ReactNode; confirming: boolean }) {
   return (
-    <div className={clsx("rounded-md px-3 py-2.5 text-[12.5px]", ok ? "bg-surface-3 text-fg" : "bg-[color-mix(in_srgb,var(--s-crit)_8%,transparent)]")}>
+    <div className={clsx("rounded-md px-3 py-2.5 text-[12.5px]", ok ? "bg-surface-3 text-fg" : "bg-[color-mix(in_srgb,var(--s-crit)_8%,transparent)]", ok && danger && "border border-crit")}>
       <div className="flex items-center gap-2 font-medium text-[13px]">
-        {ok ? <CircleDashed size={16} /> : <XCircle size={16} className="text-crit" />}
+        {ok ? danger ? <Trash2 size={16} className="text-crit" /> : <CircleDashed size={16} /> : <XCircle size={16} className="text-crit" />}
         <span className="selectable">
           {n}. {title}
         </span>
@@ -276,7 +330,7 @@ function ActionRow({
       <ul className="ml-6 mt-1 text-fg-2 selectable">
         {a.targets.map((t) => (
           <li key={t.targetPath}>
-            <span className="font-mono">{t.targetPath}</span>: {t.previousState ? `${t.previousState} → ${t.newState}` : `added ${t.newState}`}
+            <span className="font-mono">{t.targetPath}</span>: {actionTargetText(t)}
           </li>
         ))}
       </ul>
@@ -295,7 +349,11 @@ function ActionRow({
       {confirming && (
         <div className="mt-2">
           <ConfirmPanel title={`Undo: ${KIND_LABEL[a.kind].toLowerCase()}?`} action="Undo" danger busy={undoing} onConfirm={onConfirm} onCancel={onCancel}>
-            <p>Only the targets on this record change, and only if they still look the way Syncdeck left them. Syncdeck never leaves the folder without an Online target.</p>
+            <p>
+              {a.kind === "removeOldTargets"
+                ? "Adds each removed target back Offline with its recorded referral priority, unless it is already a target again. Bring it online by undoing the take-offline next."
+                : "Only the targets on this record change, and only if they still look the way Syncdeck left them. Syncdeck never leaves the folder without an Online target."}
+            </p>
             <Commands lines={a.undoCommands} />
           </ConfirmPanel>
         </div>

@@ -39,7 +39,8 @@ locally on that server: there is no agent and no PowerShell remoting.
 5. **Share on this server**: preview the share for the target folder, then create it (needs
    Syncdeck running as administrator). See [Share on this server](#share-on-this-server).
 6. **Switch the namespace**: once DFS Replication is healthy, add this server's share as a
-   namespace folder target, bring it online, then take the old target offline. See
+   namespace folder target, bring it online, then take the old target offline. Once every
+   checklist step is done and the old target has been Offline for 7 days, remove it. See
    [Switch the namespace](#switch-the-namespace).
 
 ## The seed job
@@ -326,7 +327,7 @@ has its own confirm. It needs the share on this server (see
 on this server.
 
 1. **Preview changes** (read-only) runs the namespace check (the **DFS Namespace** card updates
-   too) and reads the share on this server, then shows three changes with the exact PowerShell:
+   too) and reads the share on this server, then shows four changes with the exact PowerShell:
    1. **Add target**: `\\<this server>\<share>` as a folder target. The path follows the old
       target's style: `\\fs02.corp.local\Projects` when the old target uses a DNS name, else
       `\\FS02\Projects`. You can edit it (it must still be this server and the share). It is
@@ -337,6 +338,18 @@ on this server.
       action (for example `\\FS01\Projects` and `\\fs01.corp.local\Projects`). Allowed only when the
       check shows a target on this server **Online** on the target folder. The old targets stay
       in the namespace: undo sets them back Online.
+   4. **Remove old target**: removes every **Offline** target of the old server from the folder
+      in one action. Allowed only when all of these hold, from fresh checks:
+      - every checklist step is done **from its own check**, which is the
+        **Safe to remove old server** state with no **Force done** (an override never counts);
+      - the new target is **Online** on the target folder, and no old target is still Online;
+      - each old target has been **Offline for 7 days**, counted from when Syncdeck took it
+        offline. A target taken offline by hand has no such record: removal is allowed, with a
+        warning to make sure clients have used the new target for at least 7 days;
+      - each target's referral priority could be read (it is recorded for undo).
+
+      Undo adds each removed target back **Offline** with the referral priority it had. Then
+      undo the take-offline to bring it back Online.
 2. Each button opens a confirm panel with the PowerShell that runs. On confirm Syncdeck runs the
    preview again and refuses if anything changed since the one you confirmed (a target, the
    share, or the DFS Replication check getting older than 24 hours). Then it makes the change and
@@ -363,25 +376,34 @@ client. Syncdeck never changes clients.
   (check again), or the target's share points at another folder.
 - **Take old offline**: the new target is not Online on the target folder yet, or the old server
   has no Online target.
+- **Remove old target**: a checklist step is not done from its check (the card lists which), an
+  old target is still Online, the new target is not Online, Syncdeck took the target offline
+  less than 7 days ago (the card shows from when it can be removed), or its referral priority
+  can't be read (remove it by hand if you must).
 - **Any change**: the namespace can't be read, something changed since the preview, or
   **access denied**: the account Syncdeck runs as has no rights on the namespace. Syncdeck never
   tries another account; start it as an account that has the rights.
 - **Undo**: a later change is not undone yet, the change was made on another server or for
   another namespace folder (undo it by hand), the target changed state since, or it would leave
-  the folder with no Online target.
+  the folder with no Online target. Undo of a removal skips a target that is already back (added
+  by hand).
 
 ### What it never does
 
-Remove the old target, change referral priority or namespace and folder settings, touch the old
-server, shares, NTFS permissions or DFS Replication, or flush client caches. Remove the old
-target by hand in DFS Management once **Safe to remove old server** shows.
+Remove an Online target or a target on another server, change referral priority (except when
+undo re-adds a removed target with its recorded priority), change namespace and folder settings,
+touch the old server or its share, shares, NTFS permissions or DFS Replication, or flush client
+caches. Removing the old share and decommissioning the old server stay manual.
 
 ### How it writes
 
-`New-DfsnFolderTarget`, `Remove-DfsnFolderTarget` (undo of an add only) and
-`Set-DfsnFolderTarget -State` (nothing else). The script reads the folder and its targets again
-right before writing and stops on any difference. Values go to PowerShell as data, never as
-script text.
+`ps/dfsn_apply.ps1`: `New-DfsnFolderTarget`, `Remove-DfsnFolderTarget` (undo of an add only) and
+`Set-DfsnFolderTarget -State` (nothing else). `ps/dfsn_remove.ps1` (removing old targets and its
+undo): `Remove-DfsnFolderTarget` on Offline targets of the old server whose referral priority
+still matches the preview, and `New-DfsnFolderTarget -State Offline` with the recorded
+`-ReferralPriorityClass` / `-ReferralPriorityRank` for undo. Both scripts read the folder and its
+targets again right before writing, check every target before the first write, and stop on any
+difference. Values go to PowerShell as data, never as script text.
 
 ### Not tested against a real namespace yet
 
@@ -499,5 +521,6 @@ Deleting a migration only removes the migration record. The seed job and its his
 
 ## Coming later
 
-Removing the old target and the old share once **Safe to remove old server** shows stays
-manual for now.
+Removing the old share and decommissioning the old server stay manual for now. The old target
+can be removed from the **Switch the namespace** card (see
+[Switch the namespace](#switch-the-namespace)).

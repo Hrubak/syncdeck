@@ -425,26 +425,11 @@ impl SharePointEngine {
             for (k, r) in &plan.adopt {
                 let _ = self.state.set_upload(&t.drive_id, k, r);
             }
-            // 3a. folders, parents first
-            let mut made = 0u64;
-            for d in &plan.new_dirs {
-                if req.cancel.load(Ordering::Relaxed) || sink.cancelled() {
-                    out.cancelled = true;
-                    return Ok(());
-                }
-                let (parent, name) = d.rsplit_once('/').unwrap_or(("", d));
-                match g.create_folder_at(&t.drive_id, &target_id, parent, name) {
-                    Ok(_) => made += 1,
-                    Err(e) if e.status == Some(409) => made += 1,
-                    Err(e) if e.is_cancelled() => {
-                        out.cancelled = true;
-                        return Ok(());
-                    }
-                    Err(e) => {
-                        log.line(&format!("ERROR creating folder {d}: {e}"));
-                        sink.emit(EngineEvent::Failed { path: format!("{}\\{}\\", clean_root(&job.source), d.replace('/', "\\")), size: 0, cls: Some(ActionClass::NewDir), code: e.win_code(), message: e.to_string() });
-                    }
-                }
+            // 3a. folders, one depth level at a time (parents first), in parallel
+            let (made, cancelled) = self.create_folders(&g, t, &target_id, &plan.new_dirs, req, sink, log);
+            if cancelled {
+                out.cancelled = true;
+                return Ok(());
             }
             dirs_made = made;
             // 3b. files
@@ -502,6 +487,103 @@ impl SharePointEngine {
         log.line(&format!("Files: total {} · uploaded {} · up to date {} · failed {} · extras {}", files.total, files.copied, files.skipped, files.failed, files.extras));
         log.line(&format!("Ended {}", Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)));
         Ok(())
+    }
+
+    /// Create the new folders with N workers, one depth level at a time so every parent
+    /// exists before its children. Reports "Creating SharePoint folders: x of N" as the
+    /// run's status line, since this phase moves no bytes. Subfolders of a folder that
+    /// could not be created are skipped (their files fail on upload). Returns (made, cancelled).
+    #[allow(clippy::too_many_arguments)]
+    fn create_folders(&self, g: &Graph, t: &SpTarget, target_id: &str, dirs: &[String], req: &EngineRequest, sink: &mut dyn EventSink, log: &mut Log) -> (u64, bool) {
+        if dirs.is_empty() {
+            return (0, false);
+        }
+        let total = dirs.len();
+        let workers = req.job.options.threads.clamp(1, 8) as usize;
+        let src_root = clean_root(&req.job.source);
+        let status = |done: usize| EngineEvent::DirScanned { path: format!("Creating SharePoint folders: {done} of {total}"), files: 0 };
+        log.line(&format!("Creating {total} folders in SharePoint ({workers} at a time)"));
+        sink.emit(status(0));
+        let mut levels: std::collections::BTreeMap<usize, Vec<String>> = std::collections::BTreeMap::new();
+        for d in dirs {
+            levels.entry(d.matches('/').count()).or_default().push(d.clone());
+        }
+        let mut failed: Vec<String> = Vec::new();
+        let (mut made, mut done, mut skipped) = (0u64, 0usize, 0usize);
+        let mut last = Instant::now();
+        for (_, level) in levels {
+            let level: VecDeque<String> = level
+                .into_iter()
+                .filter(|d| {
+                    let lower = d.to_lowercase();
+                    let under_failed = failed.iter().any(|f| lower.starts_with(&format!("{f}/")));
+                    if under_failed {
+                        skipped += 1;
+                    }
+                    !under_failed
+                })
+                .collect();
+            let n = level.len();
+            if n == 0 {
+                continue;
+            }
+            let queue = Arc::new(Mutex::new(level));
+            let (tx, rx) = mpsc::channel::<(String, Result<(), GraphError>)>();
+            let mut handles = Vec::new();
+            for _ in 0..workers.min(n) {
+                let (q, tx, g, drive, target, cancel) = (queue.clone(), tx.clone(), g.clone(), t.drive_id.clone(), target_id.to_string(), req.cancel.clone());
+                handles.push(std::thread::spawn(move || loop {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    let Some(d) = q.lock().pop_front() else { break };
+                    let (parent, name) = d.rsplit_once('/').unwrap_or(("", d.as_str()));
+                    let r = match g.create_folder_at(&drive, &target, parent, name) {
+                        Err(e) if e.status == Some(409) => Ok(()),
+                        r => r.map(|_| ()),
+                    };
+                    let _ = tx.send((d, r));
+                }));
+            }
+            drop(tx);
+            loop {
+                if sink.cancelled() {
+                    req.cancel.store(true, Ordering::Relaxed);
+                }
+                match rx.recv_timeout(Duration::from_millis(200)) {
+                    Ok((d, r)) => {
+                        done += 1;
+                        match r {
+                            Ok(()) => made += 1,
+                            Err(e) if e.is_cancelled() => req.cancel.store(true, Ordering::Relaxed),
+                            Err(e) => {
+                                log.line(&format!("ERROR creating folder {d}: {e}"));
+                                sink.emit(EngineEvent::Failed { path: format!("{src_root}\\{}\\", d.replace('/', "\\")), size: 0, cls: Some(ActionClass::NewDir), code: e.win_code(), message: e.to_string() });
+                                failed.push(d.to_lowercase());
+                            }
+                        }
+                    }
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+                if last.elapsed() >= Duration::from_millis(300) {
+                    last = Instant::now();
+                    sink.emit(status(done + skipped));
+                }
+            }
+            for h in handles {
+                let _ = h.join();
+            }
+            if req.cancel.load(Ordering::Relaxed) {
+                return (made, true);
+            }
+        }
+        sink.emit(status(total));
+        if skipped > 0 {
+            log.line(&format!("Skipped {skipped} subfolders of folders that could not be created"));
+        }
+        log.line(&format!("Folders created: {made} of {total}"));
+        (made, false)
     }
 
     /// Upload with N workers; events are funnelled back to this thread's sink.

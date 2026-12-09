@@ -118,8 +118,9 @@ export default function LiveRun() {
             <div className="flex items-center justify-between gap-4 text-[12px]">
               <span className="flex items-center gap-1.5 text-fg-2 min-w-0">
                 <FileText size={13} className="shrink-0" />
-                <span className="font-mono truncate selectable" title={p.currentFile}>
-                  {p.currentFile || "…"}
+                {/* Before the first file starts, show the engine's status line (SharePoint: library read, scan, folder creation). */}
+                <span className="font-mono truncate selectable" title={p.currentFile || p.currentDir}>
+                  {p.currentFile || p.currentDir || "…"}
                 </span>
               </span>
               <span className="num text-fg-2 shrink-0">

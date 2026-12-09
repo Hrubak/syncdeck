@@ -6,6 +6,9 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- SharePoint runs no longer look hung before the first upload. New folders are now created in parallel (the job's thread count, parents before children), and the live run shows "Creating SharePoint folders: x of N" (and the library read and scan) until the first file starts. Subfolders of a folder that could not be created are skipped instead of each failing in turn.
+
 ## [0.6.1] - 2026-12-09
 
 ### Added

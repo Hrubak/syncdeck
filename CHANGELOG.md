@@ -6,6 +6,8 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-09
+
 ### Fixed
 - SharePoint runs no longer look hung before the first upload. New folders are now created in parallel (the job's thread count, parents before children), and the live run shows "Creating SharePoint folders: x of N" (and the library read and scan) until the first file starts. Subfolders of a folder that could not be created are skipped instead of each failing in turn.
 
@@ -215,7 +217,8 @@ All notable changes to Syncdeck are recorded here. The format follows
 - Robocopy "Modified" files (change time only) are classified and explained, and the job editor
   warns that copying permissions from a NAS re-copies every file.
 
-[Unreleased]: https://github.com/Hrubak/syncdeck/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/Hrubak/syncdeck/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/Hrubak/syncdeck/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/Hrubak/syncdeck/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/Hrubak/syncdeck/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Hrubak/syncdeck/compare/v0.4.0...v0.5.0

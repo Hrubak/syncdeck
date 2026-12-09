@@ -6,6 +6,9 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- SharePoint jobs now upload files and folders with `#` in their names (e.g. `Skill #1.doc`) instead of failing them with error 123. SharePoint Online accepts `#` and `%`.
+
 ## [0.6.2] - 2026-12-09
 
 ### Fixed

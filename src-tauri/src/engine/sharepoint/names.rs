@@ -1,8 +1,9 @@
 //! SharePoint / OneDrive naming rules that make an upload fail (or behave badly).
 //! Checked during the preview so problems show up before anything is copied.
 
-/// Characters SharePoint rejects or that break links and sync clients.
-pub const BAD_CHARS: &[char] = &['"', '*', ':', '<', '>', '?', '|', '#'];
+/// Characters SharePoint rejects. `#` and `%` are allowed (SharePoint Online accepts them;
+/// Graph paths are percent-encoded, see `graph::encode_path`).
+pub const BAD_CHARS: &[char] = &['"', '*', ':', '<', '>', '?', '|'];
 /// Maximum length of the decoded server-relative path, file name included.
 pub const MAX_PATH: usize = 400;
 /// Largest file SharePoint Online accepts.
@@ -64,7 +65,9 @@ mod tests {
 
     #[test]
     fn flags_bad_names() {
-        assert!(check_path("/sites/a/Docs", "x/a#b.txt", Some(1)).unwrap().contains('#'));
+        assert!(check_path("/sites/a/Docs", "x/a?b.txt", Some(1)).unwrap().contains('?'));
+        assert_eq!(check_path("/sites/a/Docs", "Skill #1/hos#.doc", Some(1)), None);
+        assert_eq!(check_path("/sites/a/Docs", "100% done.docx", Some(1)), None);
         assert!(check_path("/sites/a/Docs", "CON.txt", Some(1)).unwrap().contains("Reserved"));
         assert!(check_path("/sites/a/Docs", "LPT1", None).is_some());
         assert!(check_path("/sites/a/Docs", "my_vti_file.txt", Some(1)).is_some());

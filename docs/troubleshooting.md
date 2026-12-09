@@ -64,8 +64,8 @@ The preview lists these as **Failed** with the reason; they are skipped when the
 
 Rename the items at the source, or exclude them with a filter.
 
-Note: SharePoint Online itself now accepts `#` and `%`, but `#` breaks links and some sync
-clients, so Syncdeck treats it as a problem.
+Note: `#` and `%` are allowed; SharePoint Online accepts them and Syncdeck encodes them in
+requests. Very old OneDrive sync clients and hand-built links can still trip over them.
 
 ## Office files
 

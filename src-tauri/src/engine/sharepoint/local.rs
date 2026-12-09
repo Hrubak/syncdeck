@@ -449,14 +449,16 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn backup_mode_reads_denied_folder() {
-        let guard = match BackupPrivilege::acquire() {
-            Ok(g) => g,
+        // Probe only: the privilege must be off while the deny entries are checked, since
+        // with it enabled even a plain listing can get through.
+        match BackupPrivilege::acquire() {
+            Ok(g) => drop(g),
             Err(e) => {
                 assert!(e.starts_with(BACKUP_PRIVILEGE_MISSING), "{e}");
                 eprintln!("skipped: not elevated ({e})");
                 return;
             }
-        };
+        }
         let t = tempfile::tempdir().unwrap();
         let dir = t.path().join("HR");
         std::fs::create_dir(&dir).unwrap();
@@ -483,6 +485,7 @@ mod tests {
         icacls(&[&f, "/deny", "*S-1-1-0:(RD)"]);
         let normal_list = std::fs::read_dir(&dir).map(|r| r.count());
         let normal_open = File::open(&file).map(|_| ());
+        let guard = BackupPrivilege::acquire().unwrap();
         let mut seen = Vec::new();
         let none = Filters { include_masks: vec![], exclude_files: vec![], exclude_dirs: vec![], exclude_hidden: false, exclude_system: false, exclude_system_folders: false };
         scan(t.path(), &Matcher::new(&none), true, &|| false, &mut |ev| {
@@ -494,7 +497,8 @@ mod tests {
         let read = open_source(&file, true).and_then(|mut h| std::io::Read::read_to_string(&mut h, &mut content));
         drop(undo);
         drop(guard);
-        assert!(normal_list.is_err() && normal_open.is_err(), "the deny entries did not take effect");
+        assert!(normal_list.is_err(), "the folder deny did not take effect: {normal_list:?}");
+        assert!(normal_open.is_err(), "the file deny did not take effect");
         assert_eq!(seen, vec!["HR/secret.txt"]);
         read.unwrap();
         assert_eq!(content, "payroll");

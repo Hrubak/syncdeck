@@ -1,6 +1,6 @@
 import type { Backend, Unsubscribe } from "./backend";
-import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, GpoDriveMap, GpoDriveReport, GpoDrives, GpoMapClass, GpoRedirect, GpoShortcut, Migration, NamespaceAction, NamespacePlan, NamespaceReport, ExistingShare, ShareAccessRaw, ShareAction, ShareGrant, SharePermissionMode, SharePlan, ShareRight, SkippedGrant, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
-import { seedJobDraft } from "../lib/migration";
+import type { AclEntry, DfsrBacklog, DfsrConnection, DfsrMember, DfsrReport, GpoDriveMap, GpoDriveReport, GpoDrives, GpoMapClass, GpoRedirect, GpoShortcut, Migration, NamespaceAction, NamespaceActionTarget, NamespacePlan, NamespaceReport, RemovableTarget, ExistingShare, ShareAccessRaw, ShareAction, ShareGrant, SharePermissionMode, SharePlan, ShareRight, SkippedGrant, NamespaceTarget, PermissionReport, PrereqReport, Principal, SmbCredential, SmbCredentialInput, SpNode, SpProfile, SpProfileInput } from "../lib/types";
+import { checklist, seedJobDraft } from "../lib/migration";
 import { shareRoot } from "../lib/smb";
 import {
   emptyClassStats,
@@ -322,6 +322,13 @@ export function createMockBackend(): Backend {
     const lastRun = exec[0] ?? null;
     const nr = nextRun(r.job.schedule, lastRun?.startedAt);
     return { ...r.job, lastRun: lastRun ? { ...lastRun, speedSamples: lastRun.speedSamples.filter((_, i) => i % 4 === 0) } : null, lastPreview: prev[0] ?? null, nextRunAt: nr?.toISOString() ?? null };
+  };
+
+  /** Namespace check + plan with the migration's seed job (for the removal gate). */
+  const nsRefresh = (list: Migration[], m: Migration, requested: string | null) => {
+    const r = m.seedJobId ? store.jobs.find((j) => j.job.id === m.seedJobId) : undefined;
+    const running = !!r && [...active.values()].some((a) => a.job.id === r.job.id);
+    return mockNsRefresh(list, m, requested, r ? decorate(r) : null, running);
   };
 
   const finish = (a: ActiveRun, status: RunSummary["status"]) => {
@@ -707,16 +714,16 @@ export function createMockBackend(): Backend {
       const m = list.find((x) => x.id === migrationId);
       if (!m) throw new Error("Migration not found");
       await new Promise((r) => setTimeout(r, 700));
-      return mockNsRefresh(list, m, newTargetPath);
+      return nsRefresh(list, m, newTargetPath);
     },
     async migrationNamespaceChange(migrationId, kind, newTargetPath, fingerprint) {
       const list = migLoad();
       const m = list.find((x) => x.id === migrationId);
       if (!m) throw new Error("Migration not found");
       await new Promise((r) => setTimeout(r, 900));
-      const fresh = mockNsRefresh(list, m, newTargetPath);
+      const fresh = nsRefresh(list, m, newTargetPath);
       const p = fresh.namespacePlan!;
-      const blockers = kind === "addTarget" ? p.addBlockers : kind === "bringOnline" ? p.onlineBlockers : p.offlineBlockers;
+      const blockers = { addTarget: p.addBlockers, bringOnline: p.onlineBlockers, takeOldOffline: p.offlineBlockers, removeOldTargets: p.removeBlockers }[kind];
       if (blockers.length) throw new Error(`Nothing was changed: ${blockers[0]}`);
       if (p.fingerprint !== fingerprint) throw new Error("Something changed in the namespace, the share or the DFS Replication check since the preview. Nothing was changed: review the new preview and confirm again.");
       const ns = p.namespacePath;
@@ -731,14 +738,25 @@ export function createMockBackend(): Backend {
         const tp = p.onlineTarget!;
         mockNsApply(ns, (ts) => ts.filter((t) => nsNorm(t.targetPath) === nsNorm(tp)).forEach((t) => (t.state = "Online")));
         rec = { ...base, targets: [{ targetPath: tp, previousState: "Offline", newState: "Online" }], undoCommands: [setState(tp, "Offline")] };
-      } else {
+      } else if (kind === "takeOldOffline") {
         const olds = p.oldOnlineTargets;
         mockNsApply(ns, (ts) => ts.filter((t) => olds.some((o) => nsNorm(o) === nsNorm(t.targetPath))).forEach((t) => (t.state = "Offline")));
-        rec = { ...base, targets: olds.map((t) => ({ targetPath: t, previousState: "Online", newState: "Offline" })), undoCommands: olds.map((t) => setState(t, "Online")) };
+        // Demo hook: on an "aged…" namespace the take-offline is recorded 8 days ago, so the
+        // 7-day wait before removal is already over.
+        const aged = ns.replace(/^\\+/, "").toLowerCase().startsWith("aged");
+        const doneAt = aged ? new Date(Date.now() - 8 * 86_400_000).toISOString() : base.doneAt;
+        rec = { ...base, doneAt, targets: olds.map((t) => ({ targetPath: t, previousState: "Online", newState: "Offline" })), undoCommands: olds.map((t) => setState(t, "Online")) };
+      } else {
+        const gone = p.removeTargets;
+        mockNsApply(ns, (ts) => {
+          for (const g of gone) ts.splice(ts.findIndex((t) => nsNorm(t.targetPath) === nsNorm(g.targetPath)), 1);
+        });
+        const targets: NamespaceActionTarget[] = gone.map((t) => ({ targetPath: t.targetPath, previousState: t.state, newState: "Removed", priorityClass: t.priorityClass, priorityRank: t.priorityRank }));
+        rec = { ...base, targets, undoCommands: gone.map((t) => mockAddBack(ns, t)) };
       }
       const all = migLoad();
       const withRec = migPut(all, { ...fresh, namespaceActions: [...(fresh.namespaceActions ?? []), rec] });
-      return mockNsRefresh(migLoad(), withRec, newTargetPath);
+      return nsRefresh(migLoad(), withRec, newTargetPath);
     },
     async migrationNamespaceUndo(migrationId, index) {
       const list = migLoad();
@@ -746,7 +764,7 @@ export function createMockBackend(): Backend {
       if (!m) throw new Error("Migration not found");
       await new Promise((r) => setTimeout(r, 900));
       const requested = m.namespacePlan?.newTargetPath || null;
-      const fresh = mockNsRefresh(list, m, requested);
+      const fresh = nsRefresh(list, m, requested);
       const acts = fresh.namespaceActions ?? [];
       const rec = acts[index];
       if (!rec) throw new Error("This change is not recorded.");
@@ -777,7 +795,7 @@ export function createMockBackend(): Backend {
           if (!onlineOthers(t.targetPath)) throw new Error(`${t.targetPath} is the only Online target of ${ns}. Nothing was changed.`);
           mockNsApply(ns, (ts) => ts.filter((x) => nsNorm(x.targetPath) === nsNorm(t.targetPath)).forEach((x) => (x.state = "Offline")));
         }
-      } else {
+      } else if (rec.kind === "takeOldOffline") {
         const back: string[] = [];
         const skipped: string[] = [];
         for (const x of rec.targets) {
@@ -789,11 +807,19 @@ export function createMockBackend(): Backend {
         note = skipped.length ? `Skipped: ${skipped.join("; ")}.` : null;
         if (!back.length) by = null;
         else mockNsApply(ns, (ts) => ts.filter((x) => back.some((b) => nsNorm(b) === nsNorm(x.targetPath))).forEach((x) => (x.state = "Online")));
+      } else {
+        // Undo of a removal: re-add each target that is still gone, Offline, with its priority.
+        const back = rec.targets.filter((x) => !find(x.targetPath));
+        const skipped = rec.targets.filter((x) => find(x.targetPath)).map((x) => `${x.targetPath} is a target again (${find(x.targetPath)!.state || "unknown state"})`);
+        note = skipped.length ? `Skipped: ${skipped.join("; ")}.` : null;
+        if (back.some((x) => !x.priorityClass || x.priorityRank == null)) throw new Error("The record has no usable referral priority. Nothing was changed: re-add it by hand.");
+        if (!back.length) by = null;
+        else mockNsApply(ns, (ts) => ts.push(...back.map((x) => ({ targetPath: x.targetPath, state: "Offline", priorityClass: x.priorityClass ?? null, priorityRank: x.priorityRank ?? null }))));
       }
       const all = migLoad();
       const undone = acts.map((a, i) => (i === index ? { ...a, undoneAt: new Date().toISOString(), undoneBy: by, undoNote: note } : a));
       const saved = migPut(all, { ...fresh, namespaceActions: undone });
-      return mockNsRefresh(migLoad(), saved, requested);
+      return nsRefresh(migLoad(), saved, requested);
     },
     async migrationGpoDriveCheck(migrationId) {
       const list = migLoad();
@@ -1106,7 +1132,7 @@ interface MockNsTarget {
   sharePath?: string | null;
 }
 const NS_ME = "FS02";
-const NS_KEY = "syncdeck.mock.dfsn.v1";
+const NS_KEY = "syncdeck.mock.dfsn.v2";
 const short = (h: string) => h.trim().split(".")[0].toLowerCase();
 const uncHost = (p: string) => p.trim().replace(/^\\+/, "").split("\\")[0] ?? "";
 const nsNorm = (p: string | null | undefined) => (p ?? "").trim().replace(/\\+$/, "").toLowerCase();
@@ -1207,8 +1233,65 @@ function mockDfsrGate(h: DfsrReport | null | undefined): string | null {
   return null;
 }
 
+/** Undo of a removal, for display (dfsn/switch.rs `add_back_command`). */
+function mockAddBack(ns: string, t: RemovableTarget): string {
+  const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
+  return `New-DfsnFolderTarget -Path ${q(ns)} -TargetPath ${q(t.targetPath)} -State Offline -ReferralPriorityClass ${q(t.priorityClass ?? "")} -ReferralPriorityRank ${t.priorityRank ?? 0}`;
+}
+
+const SOAK_DAYS = 7;
+const PRIORITY_CLASSES = ["globalhigh", "sitecosthigh", "sitecostnormal", "sitecostlow", "globallow"];
+const utcText = (ms: number) => new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+
+/**
+ * Demo of dfsn/switch.rs `plan_removal`. The checklist gate uses the real `checklist()` with
+ * overrides cleared and the fresh namespace check (the app mirrors it in migration.rs).
+ */
+function mockRemoval(m: Migration, r: NamespaceReport, fatal: string | null, seedJob: Job | null, running: boolean) {
+  const ns = r.namespacePath;
+  const old = r.targets.filter((t) => t.role === "old");
+  const since = (tp: string) =>
+    [...(m.namespaceActions ?? [])].reverse().find((a) => !a.undoneAt && a.kind === "takeOldOffline" && nsNorm(a.namespacePath) === nsNorm(ns) && a.targets.some((t) => nsNorm(t.targetPath) === nsNorm(tp)))?.doneAt ?? null;
+  const removeTargets: RemovableTarget[] = old.filter((t) => !t.online).map((t) => ({ targetPath: t.targetPath, state: t.state, priorityClass: t.priorityClass ?? null, priorityRank: t.priorityRank ?? null, offlineSince: since(t.targetPath) }));
+  const rm: string[] = [];
+  const warn: string[] = [];
+  if (fatal) rm.push(fatal);
+  else {
+    if (!removeTargets.length) rm.push("The old server has no Offline target to remove.");
+    for (const t of old.filter((t) => t.online)) rm.push(`${t.targetPath} is still Online: take the old target offline first (step 3), then wait ${SOAK_DAYS} days.`);
+    if (removeTargets.length) {
+      if (!r.onNewTarget) rm.push(`The new target must be Online and point at the target folder. ${r.newTargetReasons[0] ?? ""}`.trim());
+      const none = { dfsrHealthyOverride: null, shareCreatedOverride: null, namespaceOnNewTargetOverride: null, oldTargetRemovedOverride: null, noOldDriveMapsOverride: null, noOldGpoPathsOverride: null };
+      const notDone = checklist({ ...m, namespaceReport: r, checklist: none }, seedJob, running)
+        .steps.filter((s) => s.state !== "done" && s.key !== "namespaceOnNewTarget" && s.key !== "oldTargetRemoved")
+        .map((s) => `${s.label}: ${(s.detail ?? "not done").replace(/\.$/, "")}.`);
+      if (notDone.length) rm.push("Removal needs every cutover checklist step done from its own check (Safe to remove old server); overrides do not count.", ...notDone);
+      for (const t of removeTargets) {
+        if (t.state !== "Offline") rm.push(`${t.targetPath} is ${t.state || "in an unknown state"}, not Offline.`);
+        const classOk = !!t.priorityClass && PRIORITY_CLASSES.includes(t.priorityClass.replace(/[^A-Za-z0-9]/g, "").toLowerCase());
+        if (!classOk || t.priorityRank == null || t.priorityRank < 0 || t.priorityRank > 31) {
+          rm.push(`The referral priority of ${t.targetPath} could not be read (${t.priorityClass ?? "no class"} rank ${t.priorityRank ?? "none"}), so undo could not re-add it as it was. Remove it by hand if you need to.`);
+        }
+        if (!t.offlineSince) {
+          warn.push(`${t.targetPath} was taken offline outside Syncdeck, so Syncdeck cannot tell how long it has been Offline. Remove it only once clients have used the new target for at least ${SOAK_DAYS} days.`);
+        } else {
+          const s = Date.parse(t.offlineSince);
+          const until = s + SOAK_DAYS * 86_400_000;
+          if (Number.isNaN(s)) rm.push(`The time Syncdeck took ${t.targetPath} offline is unknown.`);
+          else if (Date.now() < until) rm.push(`Syncdeck took ${t.targetPath} offline on ${utcText(s)}: remove it from ${utcText(until)} (${SOAK_DAYS} days Offline first).`);
+        }
+      }
+    }
+  }
+  const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
+  return {
+    removeTargets, canRemoveOld: !rm.length, removeBlockers: rm, removeWarnings: warn,
+    removeCommands: removeTargets.map((t) => `Remove-DfsnFolderTarget -Path ${q(ns)} -TargetPath ${q(t.targetPath)}`),
+  };
+}
+
 /** Demo of dfsn/switch.rs `build_plan` (same blockers and messages, simplified validation). */
-function mockNamespacePlan(m: Migration, r: NamespaceReport, requested: string | null): NamespacePlan {
+function mockNamespacePlan(m: Migration, r: NamespaceReport, requested: string | null, seedJob: Job | null = null, running = false): NamespacePlan {
   const me = r.computer;
   const ns = r.namespacePath;
   const q = (v: string) => `'${v.replace(/'/g, "''")}'`;
@@ -1257,10 +1340,11 @@ function mockNamespacePlan(m: Migration, r: NamespaceReport, requested: string |
   else if (!r.onNewTarget) off.push(`Take the old target offline only once the new target is Online and points at the target folder. ${r.newTargetReasons[0] ?? ""}`.trim());
   for (const t of r.targets.filter((t) => t.role === "old")) {
     if ((t.priorityClass && t.priorityClass !== "SiteCostNormal") || (t.priorityRank ?? 0) !== 0) {
-      notes.push(`The old target ${t.targetPath} uses referral priority ${t.priorityClass} (rank ${t.priorityRank ?? 0}). The new target gets the default (SiteCostNormal); Syncdeck never changes referral priority.`);
+      notes.push(`The old target ${t.targetPath} uses referral priority ${t.priorityClass} (rank ${t.priorityRank ?? 0}). The new target gets the default (SiteCostNormal); Syncdeck does not copy or change referral priority.`);
     }
   }
-  const fingerprint = String(hashStr(JSON.stringify([ns.toLowerCase(), share, r.plannedShare?.path, newTargetPath.toLowerCase(), newTargetState, r.targets.map((t) => [t.targetPath.toLowerCase(), t.state, t.localPath])])));
+  const removal = mockRemoval(m, r, fatal, seedJob, running);
+  const fingerprint = String(hashStr(JSON.stringify([ns.toLowerCase(), share, r.plannedShare?.path, newTargetPath.toLowerCase(), newTargetState, r.targets.map((t) => [t.targetPath.toLowerCase(), t.state, t.localPath, t.priorityClass, t.priorityRank])])));
   return {
     computer: me, namespacePath: ns, oldServer: r.oldServer, targetPath: r.targetPath, shareName: share, reportCheckedAt: r.checkedAt,
     suggestedTargetPath: suggested, newTargetPath, newTargetState,
@@ -1268,15 +1352,16 @@ function mockNamespacePlan(m: Migration, r: NamespaceReport, requested: string |
     canAdd: !add.length, addBlockers: add, addCommand: `New-DfsnFolderTarget -Path ${q(ns)} -TargetPath ${q(newTargetPath)} -State ${newTargetState}`,
     onlineTarget, canBringOnline: !online.length, onlineBlockers: online, onlineCommand: onlineTarget ? setState(onlineTarget, "Online") : "",
     oldOnlineTargets: oldOnline, canTakeOldOffline: !off.length, offlineBlockers: off, offlineCommands: oldOnline.map((t) => setState(t, "Offline")),
+    ...removal,
     notes, fingerprint, checkedAt: new Date().toISOString(),
   };
 }
 
 /** Runs the demo check + plan for `m` and stores both. */
-function mockNsRefresh(list: Migration[], m: Migration, requested: string | null): Migration {
+function mockNsRefresh(list: Migration[], m: Migration, requested: string | null, seedJob: Job | null = null, running = false): Migration {
   if (!m.namespacePath?.trim()) throw new Error("Set the DFS namespace folder on this migration first");
   const report = mockNamespace(m.sourceShare, m.targetPath, m.namespacePath, list, mockPlannedShareName(m));
-  return migPut(list, { ...m, namespaceReport: report, namespacePlan: mockNamespacePlan(m, report, requested), updatedAt: new Date().toISOString() });
+  return migPut(list, { ...m, namespaceReport: report, namespacePlan: mockNamespacePlan(m, report, requested, seedJob, running), updatedAt: new Date().toISOString() });
 }
 
 /** Demo of dfsn_apply.ps1: changes the stored demo namespace. */
@@ -1524,7 +1609,7 @@ function migPut(list: Migration[], next: Migration): Migration {
   return next;
 }
 
-const MIG_KEY = "syncdeck.mock.migrations.v7";
+const MIG_KEY = "syncdeck.mock.migrations.v8";
 function migLoad(): Migration[] {
   try {
     const raw = localStorage.getItem(MIG_KEY);

@@ -33,7 +33,7 @@ fn report(v: serde_json::Value) -> NamespaceReport {
 }
 
 fn plan_for(v: serde_json::Value, d: Option<&DfsrReport>, requested: Option<&str>) -> NamespacePlan {
-    build_plan(&report(v), d, Some("Projects".into()), requested, now())
+    build_plan(&report(v), d, Some("Projects".into()), requested, &RemovalInputs::default(), now())
 }
 
 fn plan(v: serde_json::Value) -> NamespacePlan {
@@ -118,7 +118,7 @@ fn edited_target_path_is_validated() {
 #[test]
 fn share_gates_block_add() {
     // No share known yet.
-    let p = build_plan(&report(raw()), Some(&fresh()), None, None, now());
+    let p = build_plan(&report(raw()), Some(&fresh()), None, None, &RemovalInputs::default(), now());
     assert_eq!(p.add_blockers, ["Create the share on this server first (Share on this server), then preview again."]);
     // Live check: missing, or on another folder.
     let mut v = raw();
@@ -194,8 +194,8 @@ fn fatal_check_blocks_every_change() {
         computer: "FS02".into(), old_server: "fs01".into(), target_path: r"D:\x".into(),
         error: Some(NamespaceError { code: NamespaceErrorCode::QueryFailed, message: "no DC".into() }), ..Default::default()
     });
-    let p = build_plan(&r, Some(&fresh()), Some("Projects".into()), None, now());
-    for b in [&p.add_blockers, &p.online_blockers, &p.offline_blockers] {
+    let p = build_plan(&r, Some(&fresh()), Some("Projects".into()), None, &RemovalInputs::default(), now());
+    for b in [&p.add_blockers, &p.online_blockers, &p.offline_blockers, &p.remove_blockers] {
         assert_eq!(b, &["The namespace could not be read: no DC"]);
     }
 }
@@ -211,7 +211,7 @@ fn stale_preview_is_refused() {
     assert_ne!(later.fingerprint, p.fingerprint);
     assert!(check_change(&later, NamespaceActionKind::AddTarget, &p.fingerprint).unwrap_err().contains("Something changed"));
     // The DFSR check aged past 24 hours: the state to add with changes.
-    let aged = build_plan(&report(raw()), Some(&fresh()), Some("Projects".into()), None, now() + Duration::hours(22));
+    let aged = build_plan(&report(raw()), Some(&fresh()), Some("Projects".into()), None, &RemovalInputs::default(), now() + Duration::hours(22));
     assert_ne!(aged.fingerprint, p.fingerprint);
     // The share moved.
     let mut v = raw();
@@ -238,7 +238,7 @@ fn add_params_and_record() {
         json!({ "mode": "addTarget", "namespacePath": "\\\\corp.local\\files\\Projects", "targetPath": "\\\\FS02\\Projects", "state": "Online", "shareName": "Projects", "localPath": "D:\\Shares\\Projects" })
     );
     let rec = record_for(&p, NamespaceActionKind::AddTarget, &[r"\\FS02\Projects".into()], r"CORP\admin".into());
-    assert_eq!(rec.targets, [NamespaceActionTarget { target_path: r"\\FS02\Projects".into(), previous_state: None, new_state: "Online".into() }]);
+    assert_eq!(rec.targets, [NamespaceActionTarget { target_path: r"\\FS02\Projects".into(), previous_state: None, new_state: "Online".into(), ..Default::default() }]);
     assert_eq!(rec.undo_commands, [r"Remove-DfsnFolderTarget -Path '\\corp.local\files\Projects' -TargetPath '\\FS02\Projects'"]);
     assert_eq!(rec.done_by, r"CORP\admin");
     assert!(rec.active());
@@ -261,7 +261,7 @@ fn rec(kind: NamespaceActionKind, targets: &[(&str, Option<&str>, &str)]) -> Nam
         kind,
         computer: "FS02".into(),
         namespace_path: r"\\corp.local\files\Projects".into(),
-        targets: targets.iter().map(|(t, prev, new)| NamespaceActionTarget { target_path: t.to_string(), previous_state: prev.map(str::to_string), new_state: new.to_string() }).collect(),
+        targets: targets.iter().map(|(t, prev, new)| NamespaceActionTarget { target_path: t.to_string(), previous_state: prev.map(str::to_string), new_state: new.to_string(), ..Default::default() }).collect(),
         done_at: "2026-12-08T10:00:00Z".into(),
         ..Default::default()
     }
@@ -450,10 +450,320 @@ fn apply_script_uses_only_allowed_cmdlets() {
 }
 
 #[test]
+fn remove_script_uses_only_allowed_cmdlets() {
+    let s = include_str!("../../ps/dfsn_remove.ps1");
+    // Writes: Remove-DfsnFolderTarget, and New-DfsnFolderTarget for undo only. No Set-.
+    let allowed = [
+        "New-DfsnFolderTarget", "Remove-DfsnFolderTarget", "Get-DfsnFolder", "Get-DfsnFolderTarget", "Import-Module",
+        "Where-Object", "Select-Object", "ConvertTo-Json",
+        "Get-ErrorText", "Get-NormPath", "Get-Short", "Get-UncHost", "Out-Result", "Test-Denied", "Stop-Write", "Find-Target",
+    ];
+    for c in commands(s) {
+        assert!(allowed.contains(&c.as_str()), "dfsn_remove.ps1 uses {c}, which is not on the allow-list");
+    }
+    let lower = s.to_ascii_lowercase();
+    for bad in [
+        "set-dfsn", "new-dfsnfolder ", "remove-dfsnfolder ", "new-dfsnroot", "remove-dfsnroot", "grant-dfsn", "revoke-dfsn", "-timetolivesec", "-state online",
+        "smbshare", "set-acl", "icacls", "dfsutil", "dfscmd", "dfsrmig", "invoke-", "iex", ".exe", "start-process",
+        "credential", "-cimsession", "remove-item", "registry", "hklm:",
+    ] {
+        assert!(!lower.contains(bad), "dfsn_remove.ps1 must not contain {bad}");
+    }
+    // Referral priority is set only by the undo re-add, Offline, from the recorded params.
+    let undo_add = "New-DfsnFolderTarget -Path $ns -TargetPath $tp -State Offline -ReferralPriorityClass $class -ReferralPriorityRank $rank }";
+    let prio: Vec<&str> = s.lines().filter(|l| l.to_ascii_lowercase().contains("-referralpriority")).collect();
+    assert_eq!(prio.len(), 1, "{prio:?}");
+    assert!(prio[0].contains(undo_add), "{prio:?}");
+    assert_eq!(lower.matches("-referralpriority").count(), 2);
+    // Exactly two writes, each once.
+    let writes: Vec<&str> = s.lines().map(str::trim).filter(|l| ["New-DfsnFolderTarget ", "Remove-DfsnFolderTarget "].iter().any(|w| l.contains(&format!("{{ $null = {w}")) || l.contains(&format!("{{ {w}")))).collect();
+    assert_eq!(writes.len(), 2, "{writes:?}");
+    assert_eq!(s.matches(undo_add).count(), 1);
+    assert_eq!(s.matches("Remove-DfsnFolderTarget -Path $ns -TargetPath ([string]$t.TargetPath) -Confirm:$false }").count(), 1);
+    // Removal refuses anything but Offline, a changed priority, and this server.
+    assert!(s.contains("if (([string]$t.State) -ne 'Offline') { Out-Result $false 'mismatch'"));
+    assert!(s.contains("if (([string]$t.ReferralPriorityClass) -ne $class -or [int]$t.ReferralPriorityRank -ne $rank) {"));
+    assert!(s.contains("if ($hostShort -eq (Get-Short $me)) { Out-Result $false 'invalidInput'"));
+    // Every check runs before the first write.
+    assert!(s.find("Out-Result $false 'exists'").unwrap() < s.find("try { Remove-DfsnFolderTarget").unwrap());
+}
+
+#[test]
+fn removal_and_its_undo_use_the_remove_script() {
+    let p = plan_rm(cutover(), &[], &soaked());
+    assert_eq!(script_for(&change_params(&p, NamespaceActionKind::RemoveOldTargets)), Script::DfsnRemove);
+    assert_eq!(script_for(&change_params(&p, NamespaceActionKind::TakeOldOffline)), Script::DfsnApply);
+    match check_undo(&[removed_rec()], 0, &report(after_removal())).unwrap() {
+        UndoCheck::Apply(params, _) => assert_eq!(script_for(&params), Script::DfsnRemove),
+        x => panic!("{x:?}"),
+    }
+    assert_eq!(script_for(&json!({ "mode": "removeTarget" })), Script::DfsnApply);
+}
+
+#[test]
 fn check_script_stays_read_only() {
     let s = include_str!("../../ps/dfsn.ps1");
     for c in commands(s) {
         let verb = c.split('-').next().unwrap();
         assert!(["Get", "Import", "Where", "ConvertTo", "Out", "Stop"].contains(&verb), "dfsn.ps1 uses {c}");
     }
+}
+
+// ---- Slice 9: remove the old target(s). ----
+
+/// After cutover: FS02 Online on the target folder, FS01 Offline, BRANCH01 (another server) Online.
+fn cutover() -> serde_json::Value {
+    let mut v = with_new_target("Online");
+    v["targets"][0]["state"] = json!("Offline");
+    v
+}
+
+/// Syncdeck took `tp` offline at `at`.
+fn offline_rec(tp: &str, at: &str) -> NamespaceAction {
+    NamespaceAction { done_at: at.into(), ..rec(NamespaceActionKind::TakeOldOffline, &[(tp, Some("Online"), "Offline")]) }
+}
+
+fn plan_rm(v: serde_json::Value, not_done: &[&str], actions: &[NamespaceAction]) -> NamespacePlan {
+    let removal = RemovalInputs { not_done: not_done.iter().map(|s| s.to_string()).collect(), actions };
+    build_plan(&report(v), Some(&fresh()), Some("Projects".into()), None, &removal, now())
+}
+
+/// Taken offline by Syncdeck 7 days and 2 hours before `now()`.
+fn soaked() -> Vec<NamespaceAction> {
+    vec![add_rec("Online"), offline_rec(r"\\FS01\Projects", "2026-12-01T10:00:00Z")]
+}
+
+#[test]
+fn remove_old_target_after_soak_with_checklist_done() {
+    let p = plan_rm(cutover(), &[], &soaked());
+    assert!(p.can_remove_old, "{:?}", p.remove_blockers);
+    assert!(p.remove_warnings.is_empty(), "{:?}", p.remove_warnings);
+    assert_eq!(
+        p.remove_targets,
+        [RemovableTarget {
+            target_path: r"\\FS01\Projects".into(),
+            state: "Offline".into(),
+            priority_class: Some("SiteCostNormal".into()),
+            priority_rank: Some(0),
+            offline_since: Some("2026-12-01T10:00:00Z".into()),
+        }]
+    );
+    // Never the target on another server (BRANCH01) or this one.
+    assert_eq!(p.remove_commands, [r"Remove-DfsnFolderTarget -Path '\\corp.local\files\Projects' -TargetPath '\\FS01\Projects'"]);
+    assert_eq!(
+        change_params(&p, NamespaceActionKind::RemoveOldTargets),
+        json!({ "mode": "removeTargets", "namespacePath": "\\\\corp.local\\files\\Projects", "host": "fs01",
+                "targets": [{ "targetPath": "\\\\FS01\\Projects", "priorityClass": "SiteCostNormal", "priorityRank": 0 }] })
+    );
+    assert!(check_change(&p, NamespaceActionKind::RemoveOldTargets, &p.fingerprint).is_ok());
+}
+
+#[test]
+fn remove_is_blocked_while_an_old_target_is_online() {
+    let p = plan_rm(with_new_target("Online"), &[], &[]);
+    assert!(!p.can_remove_old);
+    assert_eq!(
+        p.remove_blockers,
+        ["The old server has no Offline target to remove.", r"\\FS01\Projects is still Online: take the old target offline first (step 3), then wait 7 days."]
+    );
+    // One old target offline, another still online: nothing is removed.
+    let mut v = cutover();
+    v["targets"].as_array_mut().unwrap().push(json!({ "targetPath": "\\\\fs01.corp.local\\Projects", "state": "Online", "priorityClass": "SiteCostNormal", "priorityRank": 0 }));
+    let p = plan_rm(v, &[], &soaked());
+    assert!(p.remove_blockers.iter().any(|b| b.starts_with(r"\\fs01.corp.local\Projects is still Online")), "{:?}", p.remove_blockers);
+}
+
+#[test]
+fn remove_needs_the_new_target_online() {
+    let mut v = cutover();
+    v["targets"][2]["state"] = json!("Offline");
+    let p = plan_rm(v, &[], &soaked());
+    assert!(p.remove_blockers[0].starts_with("The new target must be Online and point at the target folder."), "{:?}", p.remove_blockers);
+}
+
+#[test]
+fn remove_needs_every_checklist_step_done_from_its_check() {
+    let p = plan_rm(cutover(), &["Seed complete: the seed job has not run yet (previews do not count).", "DFSR healthy: not checked yet."], &soaked());
+    assert!(!p.can_remove_old);
+    assert_eq!(
+        p.remove_blockers,
+        [
+            "Removal needs every cutover checklist step done from its own check (Safe to remove old server); overrides do not count.",
+            "Seed complete: the seed job has not run yet (previews do not count).",
+            "DFSR healthy: not checked yet.",
+        ]
+    );
+    let e = check_change(&p, NamespaceActionKind::RemoveOldTargets, &p.fingerprint).unwrap_err();
+    assert!(e.starts_with("Nothing was changed: Removal needs every cutover checklist step"), "{e}");
+}
+
+#[test]
+fn remove_waits_seven_days_after_syncdeck_took_it_offline() {
+    let too_soon = vec![offline_rec(r"\\FS01\Projects", "2026-12-05T09:30:00Z")];
+    let p = plan_rm(cutover(), &[], &too_soon);
+    assert_eq!(p.remove_blockers, [r"Syncdeck took \\FS01\Projects offline on 2026-12-05 09:30 UTC: remove it from 2026-12-12 09:30 UTC (7 days Offline first)."]);
+    // Exactly 7 days is enough.
+    assert!(plan_rm(cutover(), &[], &[offline_rec(r"\\FS01\Projects", "2026-12-01T12:00:00Z")]).can_remove_old);
+    // Unknown or future time: blocked.
+    assert!(plan_rm(cutover(), &[], &[offline_rec(r"\\FS01\Projects", "garbage")]).remove_blockers[0].contains("is unknown"));
+    assert!(plan_rm(cutover(), &[], &[offline_rec(r"\\FS01\Projects", "2026-12-09T12:00:00Z")]).remove_blockers[0].contains("in the future"));
+    // The latest active record counts; a record for another folder does not.
+    let later = vec![offline_rec(r"\\FS01\Projects", "2026-11-01T00:00:00Z"), offline_rec(r"\\fs01\projects", "2026-12-06T00:00:00Z")];
+    assert!(!plan_rm(cutover(), &[], &later).can_remove_old);
+    let other = NamespaceAction { namespace_path: r"\\corp.local\files\Other".into(), ..offline_rec(r"\\FS01\Projects", "2026-12-06T00:00:00Z") };
+    assert!(plan_rm(cutover(), &[], &[other]).remove_targets[0].offline_since.is_none());
+}
+
+#[test]
+fn offline_by_hand_warns_instead_of_blocking() {
+    let p = plan_rm(cutover(), &[], &[]);
+    assert!(p.can_remove_old, "{:?}", p.remove_blockers);
+    assert_eq!(p.remove_targets[0].offline_since, None);
+    assert_eq!(
+        p.remove_warnings,
+        [r"\\FS01\Projects was taken offline outside Syncdeck, so Syncdeck cannot tell how long it has been Offline. Remove it only once clients have used the new target for at least 7 days."]
+    );
+    // A take-offline record that was undone no longer counts.
+    let undone = NamespaceAction { undone_at: Some("x".into()), ..offline_rec(r"\\FS01\Projects", "2026-12-07T00:00:00Z") };
+    let p = plan_rm(cutover(), &[], &[undone]);
+    assert!(p.can_remove_old && p.remove_warnings.len() == 1);
+}
+
+#[test]
+fn remove_needs_a_readable_referral_priority_and_offline_state() {
+    for (class, rank) in [(json!("Weird"), json!(0)), (json!(null), json!(0)), (json!("GlobalHigh"), json!(null)), (json!("GlobalHigh"), json!(32))] {
+        let mut v = cutover();
+        v["targets"][0]["priorityClass"] = class.clone();
+        v["targets"][0]["priorityRank"] = rank.clone();
+        let p = plan_rm(v, &[], &soaked());
+        assert!(!p.can_remove_old, "{class} {rank}");
+        assert!(p.remove_blockers[0].starts_with(r"The referral priority of \\FS01\Projects could not be read"), "{:?}", p.remove_blockers);
+    }
+    // Any spelling of a known class is fine, and is kept as read.
+    let mut v = cutover();
+    v["targets"][0]["priorityClass"] = json!("sitecost-low");
+    v["targets"][0]["priorityRank"] = json!(3);
+    let p = plan_rm(v, &[], &soaked());
+    assert!(p.can_remove_old, "{:?}", p.remove_blockers);
+    assert_eq!(p.remove_targets[0].priority_class.as_deref(), Some("sitecost-low"));
+    // An unknown state is not Offline.
+    let mut v = cutover();
+    v["targets"][0]["state"] = json!("");
+    assert_eq!(plan_rm(v, &[], &[]).remove_blockers, [r"\\FS01\Projects is in an unknown state, not Offline."]);
+}
+
+#[test]
+fn removal_preview_goes_stale_when_priority_or_state_changes() {
+    let p = plan_rm(cutover(), &[], &soaked());
+    let mut v = cutover();
+    v["targets"][0]["priorityRank"] = json!(5);
+    let later = plan_rm(v, &[], &soaked());
+    assert_ne!(later.fingerprint, p.fingerprint);
+    assert!(check_change(&later, NamespaceActionKind::RemoveOldTargets, &p.fingerprint).unwrap_err().contains("Something changed"));
+    assert_eq!(plan_rm(cutover(), &[], &soaked()).fingerprint, p.fingerprint);
+}
+
+#[test]
+fn remove_record_keeps_priority_for_an_exact_undo() {
+    let mut v = cutover();
+    v["targets"][0]["priorityClass"] = json!("GlobalLow");
+    v["targets"][0]["priorityRank"] = json!(2);
+    v["targets"].as_array_mut().unwrap().push(json!({ "targetPath": "\\\\fs01.corp.local\\Projects", "state": "Offline", "priorityClass": "SiteCostNormal", "priorityRank": 0 }));
+    let p = plan_rm(v, &[], &[]);
+    assert!(p.can_remove_old, "{:?}", p.remove_blockers);
+    // Only what the script reports as done is recorded.
+    let rec = record_for(&p, NamespaceActionKind::RemoveOldTargets, &[r"\\fs01\projects".into()], r"CORP\admin".into());
+    assert_eq!(
+        rec.targets,
+        [NamespaceActionTarget {
+            target_path: r"\\FS01\Projects".into(),
+            previous_state: Some("Offline".into()),
+            new_state: "Removed".into(),
+            priority_class: Some("GlobalLow".into()),
+            priority_rank: Some(2),
+        }]
+    );
+    assert_eq!(
+        rec.undo_commands,
+        [r"New-DfsnFolderTarget -Path '\\corp.local\files\Projects' -TargetPath '\\FS01\Projects' -State Offline -ReferralPriorityClass 'GlobalLow' -ReferralPriorityRank 2"]
+    );
+}
+
+fn removed_rec() -> NamespaceAction {
+    let t = |tp: &str, class: &str, rank: i64| NamespaceActionTarget {
+        target_path: tp.into(),
+        previous_state: Some("Offline".into()),
+        new_state: "Removed".into(),
+        priority_class: Some(class.into()),
+        priority_rank: Some(rank),
+    };
+    NamespaceAction {
+        targets: vec![t(r"\\FS01\Projects", "GlobalLow", 2), t(r"\\fs01.corp.local\Projects", "sitecost-normal", 0)],
+        ..rec(NamespaceActionKind::RemoveOldTargets, &[])
+    }
+}
+
+/// After removal: FS01 targets gone, FS02 Online, BRANCH01 Online.
+fn after_removal() -> serde_json::Value {
+    let mut v = with_new_target("Online");
+    v["targets"].as_array_mut().unwrap().remove(0);
+    v
+}
+
+#[test]
+fn undo_remove_re_adds_offline_with_the_recorded_priority() {
+    match check_undo(&[removed_rec()], 0, &report(after_removal())).unwrap() {
+        UndoCheck::Apply(p, None) => assert_eq!(
+            p,
+            json!({ "mode": "addTargets", "namespacePath": "\\\\corp.local\\files\\Projects", "host": "FS01", "targets": [
+                { "targetPath": "\\\\FS01\\Projects", "priorityClass": "GlobalLow", "priorityRank": 2 },
+                { "targetPath": "\\\\fs01.corp.local\\Projects", "priorityClass": "sitecost-normal", "priorityRank": 0 }
+            ] })
+        ),
+        x => panic!("{x:?}"),
+    }
+}
+
+#[test]
+fn undo_remove_skips_targets_re_added_by_hand() {
+    // One is back already: only the other is re-added.
+    let mut v = after_removal();
+    v["targets"].as_array_mut().unwrap().push(json!({ "targetPath": "\\\\FS01\\Projects", "state": "Offline" }));
+    match check_undo(&[removed_rec()], 0, &report(v)).unwrap() {
+        UndoCheck::Apply(p, note) => {
+            assert_eq!(p["targets"].as_array().unwrap().len(), 1);
+            assert_eq!(p["targets"][0]["targetPath"], "\\\\fs01.corp.local\\Projects");
+            assert_eq!(note.as_deref(), Some(r"Skipped: \\FS01\Projects is a target again (Offline)."));
+        }
+        x => panic!("{x:?}"),
+    }
+    // Both back: only the record closes.
+    let mut v = cutover();
+    v["targets"].as_array_mut().unwrap().push(json!({ "targetPath": "\\\\fs01.corp.local\\Projects", "state": "Online" }));
+    assert!(matches!(check_undo(&[removed_rec()], 0, &report(v)), Ok(UndoCheck::Nothing(n)) if n.contains("is a target again")));
+}
+
+#[test]
+fn undo_remove_refuses_without_priority_and_comes_first() {
+    let mut bad = removed_rec();
+    bad.targets[0].priority_class = None;
+    assert!(check_undo(&[bad], 0, &report(after_removal())).unwrap_err().contains("no usable referral priority"));
+    // Newest first: the take-offline before it waits until the removal is undone.
+    let actions = [offline_rec(r"\\FS01\Projects", "2026-12-01T10:00:00Z"), removed_rec()];
+    assert!(check_undo(&actions, 0, &report(after_removal())).unwrap_err().starts_with("Undo the later namespace change first"));
+    assert!(check_undo(&actions, 1, &report(after_removal())).is_ok());
+}
+
+#[test]
+fn slice8_rows_and_plans_still_load() {
+    let a: NamespaceAction = serde_json::from_value(json!({
+        "kind": "takeOldOffline", "computer": "FS02", "namespacePath": "\\\\corp.local\\files\\Projects",
+        "targets": [{ "targetPath": "\\\\FS01\\Projects", "previousState": "Online", "newState": "Offline" }],
+        "fingerprint": "x", "doneAt": "a", "doneBy": "u", "undoCommands": [], "undoneAt": null, "undoneBy": null, "undoNote": null
+    }))
+    .unwrap();
+    assert_eq!(a.targets[0].priority_class, None);
+    let p: NamespacePlan = serde_json::from_value(json!({ "computer": "FS02", "canAdd": true, "offlineBlockers": [] })).unwrap();
+    assert!(p.remove_targets.is_empty() && !p.can_remove_old);
+    assert_eq!(serde_json::to_value(NamespaceActionKind::RemoveOldTargets).unwrap(), "removeOldTargets");
 }

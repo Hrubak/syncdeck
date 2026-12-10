@@ -116,7 +116,15 @@ All notable changes to Syncdeck are recorded here. The format follows
     newest first and only on targets that still look the way Syncdeck left them, never leaving
     the folder without an Online target. Access denied shows a clear error. After each change
     the card reminds you that clients keep cached referrals (`dfsutil cache referral flush`).
-    Removing the old target, referral priority, namespace settings and anything on the old
+    Referral priority, namespace settings and anything on the old server stay manual.
+  - **Remove old target** (fourth step of the Switch the namespace card, the third kind of
+    write): removes every **Offline** target of the old server from the namespace folder in one
+    action. Allowed only when every checklist step is done from its own check (Force done never
+    counts), the new target is Online, no old target is still Online, and Syncdeck took each
+    old target offline at least 7 days ago. A target taken offline by hand shows a warning
+    instead (Syncdeck can't tell for how long). Each target's referral priority is recorded, and
+    **Undo** adds it back Offline with that priority; a target already added back by hand is
+    skipped. Never removes an Online target or one on another server. The old share and the old
     server stay manual.
   - New checklist step **Share created on new server** (third of seven), done when the last
     preview found a share with that name on the target folder, created by Syncdeck or already

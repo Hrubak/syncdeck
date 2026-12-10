@@ -379,15 +379,29 @@ export interface Migration extends MigrationDraft {
   namespaceActions?: NamespaceAction[];
 }
 
-// ---- Namespace target changes (slice 8). Mirrors model.rs. ----
+// ---- Namespace target changes (slices 8 and 9). Mirrors model.rs. ----
 
-export type NamespaceActionKind = "addTarget" | "bringOnline" | "takeOldOffline";
+export type NamespaceActionKind = "addTarget" | "bringOnline" | "takeOldOffline" | "removeOldTargets";
 
 export interface NamespaceActionTarget {
   targetPath: string;
   /** null for a target Syncdeck added. */
   previousState?: string | null;
+  /** "Removed" for a target Syncdeck removed. */
   newState: string;
+  /** Removed targets only: referral priority as read right before removal (undo re-adds it). */
+  priorityClass?: string | null;
+  priorityRank?: number | null;
+}
+
+/** An old-server target the preview would remove (slice 9). */
+export interface RemovableTarget {
+  targetPath: string;
+  state: string;
+  priorityClass?: string | null;
+  priorityRank?: number | null;
+  /** When Syncdeck took it offline; null = taken offline by hand (time unknown). */
+  offlineSince?: string | null;
 }
 
 export interface NamespaceAction {
@@ -436,6 +450,13 @@ export interface NamespacePlan {
   canTakeOldOffline: boolean;
   offlineBlockers: string[];
   offlineCommands: string[];
+  /** Slice 9: remove the old server's Offline target(s). */
+  removeTargets: RemovableTarget[];
+  canRemoveOld: boolean;
+  removeBlockers: string[];
+  /** Allowed, but read first (a target taken offline by hand). */
+  removeWarnings: string[];
+  removeCommands: string[];
   notes: string[];
   fingerprint: string;
   checkedAt: string;

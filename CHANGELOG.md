@@ -6,6 +6,10 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Jobs whose source folder is inside the destination can no longer be saved (a mirror would have deleted everything else in the destination).
+- A drive root (e.g. `D:\`) as the source no longer gets past the "destination inside source" check.
+
 ## [0.6.3] - 2026-12-09
 
 ### Changed

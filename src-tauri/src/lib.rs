@@ -202,18 +202,52 @@ fn folder_breakdown(s: State<AppState>, run_id: String, depth: usize, limit: usi
     with_items(&s, &run_id, |i| i.folders(depth, limit))
 }
 
+/// Reads only the end of a UTF-16 LE log (BOM at byte 0, so code units start at even file
+/// offsets) and returns exactly what the old full-read implementation produced: the decoded
+/// text without `\r`, sliced to the last `tail_bytes` bytes at a char boundary.
+/// The second value is the number of file bytes actually read (so tests can check it).
+fn read_log_tail_inner<R: std::io::Read + std::io::Seek>(mut src: R, tail_bytes: usize) -> std::io::Result<(String, usize)> {
+    let file_len = std::io::Seek::seek(&mut src, std::io::SeekFrom::End(0))? as usize;
+    // Every code unit becomes at least one UTF-8 byte after `\r` removal; 4x + slack is enough
+    // for CRLF-heavy text. Rounded to an even start so code units stay whole.
+    let want = (tail_bytes as u64).saturating_mul(4).saturating_add(4) as usize;
+    let start = if want >= file_len { 0 } else { (file_len - want) & !1 };
+    std::io::Seek::seek(&mut src, std::io::SeekFrom::Start(start as u64))?;
+    let mut buf = vec![0u8; file_len - start];
+    std::io::Read::read_exact(&mut src, &mut buf)?;
+    // A low surrogate at the start of the slice belongs to a pair whose high half is in the
+    // unread prefix; dropping it matches the old output, which never contained a lone one.
+    let units_start = if start > 0 && buf.len() >= 2 {
+        let first = u16::from_le_bytes([buf[0], buf[1]]);
+        usize::from((0xDC00..0xE000).contains(&first)) * 2
+    } else {
+        0
+    };
+    let body = &buf[units_start..];
+    let mut text = engine::robocopy::parser::Utf16Decoder::default().decode(body);
+    if start == 0 {
+        text = text.trim_start_matches('\u{feff}').to_string(); // the BOM is only at byte 0
+    }
+    text = text.replace('\r', "");
+    let cut = text.len().saturating_sub(tail_bytes);
+    let cut = (cut..text.len()).find(|&i| text.is_char_boundary(i)).unwrap_or(text.len());
+    Ok((text[cut..].to_string(), buf.len()))
+}
+
+fn read_log_tail(path: &std::path::Path, tail_bytes: usize) -> std::io::Result<String> {
+    let (text, _) = read_log_tail_inner(std::fs::File::open(path)?, tail_bytes)?;
+    Ok(text)
+}
+
 #[tauri::command]
 fn read_log(s: State<AppState>, run_id: String, tail_bytes: usize) -> R<String> {
     let run = s.store.run(&run_id)?.ok_or("Run not found")?;
+    let tail_bytes = tail_bytes.min(16 * 1024 * 1024); // a bad UI value must not ask for a huge buffer
     let mut out = String::new();
     for suffix in [".scan.log", ".log"] {
         let p = s.runs.log_path(&run.job_id, &format!("{run_id}{}", suffix.trim_end_matches(".log")));
-        let Ok(bytes) = std::fs::read(&p) else { continue };
-        let text = engine::robocopy::parser::Utf16Decoder::default().decode(&bytes);
-        let text = text.trim_start_matches('\u{feff}').replace('\r', "");
-        let start = text.len().saturating_sub(tail_bytes);
-        let start = (start..text.len()).find(|&i| text.is_char_boundary(i)).unwrap_or(text.len());
-        out.push_str(&format!("==> {}\n{}\n", p.display(), &text[start..]));
+        let Ok(text) = read_log_tail(&p, tail_bytes) else { continue };
+        out.push_str(&format!("==> {}\n{}\n", p.display(), text));
     }
     if out.is_empty() {
         out = "(no log file)".into();
@@ -393,5 +427,114 @@ mod tests {
         assert!(check_roots(r"D:\data2", r"D:\data").is_ok());
         assert!(check_roots(r"D:\data", r"E:\data").is_ok());
         assert!(check_roots(r"\\srv\a", r"\\srv\b").is_ok());
+    }
+
+    // --- read_log_tail ---
+
+    static TAIL_TEST_SEQ: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+    fn utf16le(s: &str) -> Vec<u8> {
+        let mut v = vec![0xFF, 0xFE];
+        for u in s.encode_utf16() {
+            v.extend_from_slice(&u.to_le_bytes());
+        }
+        v
+    }
+
+    /// The pre-change algorithm, kept as the reference.
+    fn old_tail(bytes: &[u8], tail_bytes: usize) -> String {
+        let text = crate::engine::robocopy::parser::Utf16Decoder::default().decode(bytes);
+        let text = text.trim_start_matches('\u{feff}').replace('\r', "");
+        let cut = text.len().saturating_sub(tail_bytes);
+        let cut = (cut..text.len()).find(|&i| text.is_char_boundary(i)).unwrap_or(text.len());
+        text[cut..].to_string()
+    }
+
+    struct TempLog {
+        path: std::path::PathBuf,
+    }
+
+    impl TempLog {
+        fn new(content: &str) -> Self {
+            let seq = TAIL_TEST_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let path = std::env::temp_dir().join(format!("syncdeck_tail_test_{}_{}.log", std::process::id(), seq));
+            std::fs::write(&path, utf16le(content)).unwrap();
+            TempLog { path }
+        }
+    }
+
+    impl Drop for TempLog {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.path);
+        }
+    }
+
+    fn compare(content: &str, tail: usize) {
+        let log = TempLog::new(content);
+        let bytes = std::fs::read(&log.path).unwrap();
+        let expected = old_tail(&bytes, tail);
+        let actual = read_log_tail(&log.path, tail).unwrap();
+        assert_eq!(actual, expected, "tail={tail}, content chars={}", content.chars().count());
+    }
+
+    #[test]
+    fn tail_small_file_reads_whole() {
+        compare("line one\r\nline two\r\nline three\r\n", 1024);
+    }
+
+    #[test]
+    fn tail_zero_is_empty() {
+        compare("some content here\r\nmore content\r\n", 0);
+        compare("ab\r\n", 0);
+    }
+
+    #[test]
+    fn tail_big_file_reads_only_the_tail() {
+        let content: String = (0..200_000).map(|i| format!("line {:06} some text\r\n", i)).collect();
+        let log = TempLog::new(&content);
+        let tail = 256 * 1024;
+        let bytes = std::fs::read(&log.path).unwrap();
+        let expected = old_tail(&bytes, tail);
+        assert!(!expected.is_empty());
+        let f = std::fs::File::open(&log.path).unwrap();
+        let (actual, read) = read_log_tail_inner(f, tail).unwrap();
+        assert_eq!(actual, expected);
+        assert!(read <= tail * 4 + 4, "read {read} bytes, limit {}", tail * 4 + 4);
+    }
+
+    #[test]
+    fn tail_non_ascii() {
+        let content: String = (0..300).map(|i| format!("ä € 漢字 line {i}\r\n")).collect();
+        compare(&content, 1000);
+    }
+
+    #[test]
+    fn tail_surrogate_pairs() {
+        for tail in [7usize, 8, 9, 10, 11] {
+            compare(&"😀\r\n".repeat(40), tail);
+            compare(&"x😀y\r\n".repeat(40), tail);
+        }
+        // No line endings: the cut lands on every possible unit position.
+        let content = "😀".repeat(60);
+        for tail in [7usize, 8, 9, 10, 11] {
+            compare(&content, tail);
+        }
+    }
+
+    #[test]
+    fn tail_lf_only() {
+        let content: String = (0..10_000).map(|i| format!("line {i:04}\n")).collect();
+        compare(&content, 4096);
+    }
+
+    #[test]
+    fn tail_larger_than_file() {
+        compare("tiny\r\nlog\r\n", 10 * 1024 * 1024);
+    }
+
+    #[test]
+    fn tail_missing_file_is_err() {
+        let p = std::env::temp_dir().join("syncdeck_tail_test_missing.log");
+        assert!(read_log_tail(&p, 1024).is_err());
     }
 }

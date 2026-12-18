@@ -66,10 +66,11 @@ export default function JobEditor() {
     if (!draft.source.trim()) e.source = "Source is required";
     else if (pathInfo.source && !pathInfo.source.exists) e.source = pathInfo.source.message ?? "Source not reachable";
     if (!draft.destination.trim()) e.destination = "Destination is required";
-    const norm = (p: string) => p.replace(/[\\/]+$/, "").toLowerCase();
+    const norm = (p: string) => p.replace(/\//g, "\\").replace(/\\+$/, "").toLowerCase();
     if (draft.source && draft.destination && !draft.sharepoint) {
       if (norm(draft.source) === norm(draft.destination)) e.destination = "Destination must differ from source";
       else if (norm(draft.destination).startsWith(norm(draft.source) + "\\")) e.destination = "Destination is inside the source tree";
+      else if (norm(draft.source).startsWith(norm(draft.destination) + "\\")) e.destination = "Source is inside the destination tree. Mirroring would delete everything else in the destination";
     }
     return e;
   }, [draft, pathInfo]);

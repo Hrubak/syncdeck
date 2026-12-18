@@ -89,13 +89,24 @@ fn validate(d: &JobDraft) -> R<()> {
     if d.is_sharepoint() {
         return Ok(()); // destination is a SharePoint folder; the engine checks the source
     }
-    let a = engine::robocopy::parser::norm_root(&clean_root(&d.source));
-    let b = engine::robocopy::parser::norm_root(&clean_root(&d.destination));
+    check_roots(&d.source, &d.destination)
+}
+
+/// Normalises both roots and rejects: identical paths, destination inside source,
+/// or source inside destination (a mirror would then delete everything else in the destination).
+/// Uses `norm_root` alone, not `clean_root`: clean_root turns a drive root `D:\` into
+/// `D:\.` (C-runtime quote workaround), which would break the prefix comparison.
+fn check_roots(source: &str, destination: &str) -> R<()> {
+    let a = engine::robocopy::parser::norm_root(source);
+    let b = engine::robocopy::parser::norm_root(destination);
     if a == b {
         return Err("Destination must differ from source".into());
     }
     if b.starts_with(&a) {
         return Err("Destination is inside the source tree".into());
+    }
+    if a.starts_with(&b) {
+        return Err("Source is inside the destination tree. Mirroring would delete everything else in the destination".into());
     }
     Ok(())
 }
@@ -347,4 +358,40 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn err(source: &str, destination: &str) -> String {
+        check_roots(source, destination).unwrap_err()
+    }
+
+    #[test]
+    fn source_inside_destination_is_rejected() {
+        assert_eq!(err(r"D:\data", r"D:\"), "Source is inside the destination tree. Mirroring would delete everything else in the destination");
+        assert_eq!(err(r"D:\data\sub", r"D:\data"), "Source is inside the destination tree. Mirroring would delete everything else in the destination");
+        assert_eq!(err(r"\\srv\share\sub", r"\\srv\share"), "Source is inside the destination tree. Mirroring would delete everything else in the destination");
+    }
+
+    #[test]
+    fn slashes_and_case_are_normalised() {
+        assert_eq!(err("D:/Data/", r"d:\"), "Source is inside the destination tree. Mirroring would delete everything else in the destination");
+    }
+
+    #[test]
+    fn existing_checks_unchanged() {
+        assert_eq!(err(r"D:\data", r"D:\data\backup"), "Destination is inside the source tree");
+        assert_eq!(err(r"D:\", r"D:\data"), "Destination is inside the source tree");
+        assert_eq!(err(r"D:\data", r"d:\DATA\"), "Destination must differ from source");
+    }
+
+    #[test]
+    fn unrelated_roots_are_accepted() {
+        assert!(check_roots(r"D:\data", r"D:\data2").is_ok());
+        assert!(check_roots(r"D:\data2", r"D:\data").is_ok());
+        assert!(check_roots(r"D:\data", r"E:\data").is_ok());
+        assert!(check_roots(r"\\srv\a", r"\\srv\b").is_ok());
+    }
 }

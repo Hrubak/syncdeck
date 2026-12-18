@@ -6,6 +6,8 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-18
+
 ### Added
 - **Remove old target** (fourth step of the Switch the namespace card, the third kind of
   write): removes every **Offline** target of the old server from the namespace folder in one

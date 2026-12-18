@@ -6,6 +6,9 @@ All notable changes to Syncdeck are recorded here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Opening the log of a very large run no longer loads the whole log file into memory.
+
 ## [0.6.4] - 2026-12-18
 
 ### Added
